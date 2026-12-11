@@ -116,3 +116,14 @@ CLAUDE.md test counts need a recount after the chain.
 - **Corporate TLS proxy:** prefix Node downloads with `NODE_OPTIONS=--use-system-ca`. Never disable TLS checks.
 - **Untracked on purpose:** `../whats-on-semantic-query-workbench/` and its zip. Never commit them.
 - **Bridge suite on Windows:** on main, without #7/#8, expect two noise failures: the agent ACL case, and EBUSY on a `.db` cleanup.
+- **After a reboot:** the local rig (Keycloak, cockpit `:3100`, tenant0 `:3101`) only starts by itself if the logon
+  task exists. To bring it up, run `pwsh -NoProfile -File scripts/local-rig/start-rig.ps1` in the background; it
+  keeps the shell open. Oracle `LOCAL` needs `Start-Service OracleOraDB19Home1TNSListener, OracleServiceLOCAL`.
+- **Test gotchas:**
+  - Port 3421 is taken on this PC; bridge tests take OS-assigned ports (`helpers/ports.cjs`, from #8).
+  - `fork()` inside `node --test` inherits `--test`; pass `execArgv: []`.
+  - Vitest's 5 s timeouts flake under load; rerun before suspecting a change.
+- **Driving the packaged app:** it starts its bridge only when the renderer asks. Use Playwright
+  `_electron.launch({ executablePath, args: ['--user-data-dir=…'] })` to keep the real profile out.
+- **Windows tools under Git Bash:** Git Bash's `whoami` shadows Windows'. Call `System32\whoami.exe` and
+  `icacls.exe` by full path.
