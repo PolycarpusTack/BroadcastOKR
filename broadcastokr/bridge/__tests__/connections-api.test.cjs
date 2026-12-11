@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const Database = require('better-sqlite3');
 
 // D-3 through the real server: connections live in the instance's database
 // (two instances never see each other's), a referenced connection cannot be
@@ -164,6 +165,26 @@ describe('connections API on the database store', () => {
     assert.equal(res.status, 200);
     const list = await (await fetch(`${a.base}/api/connections`)).json();
     assert.ok(!list.some((c) => c.id === 'c2'));
+  });
+
+  it('binds a client only to a connection that exists; an unchanged or empty binding stays writable', async () => {
+    // Instance A is a client-mode instance: cl1 (bound to c1) is its pinned client
+    const put = (connectionId, name = 'Tenant Zero') => fetch(`${a.base}/api/clients/cl1`, json('PUT', { name, connectionId, color: '#000', channels: [] }));
+    const ghost = await put('no-such-conn');
+    assert.equal(ghost.status, 400);
+    const body = await ghost.json();
+    assert.equal(body.error, 'unknown_connection');
+    assert.match(body.detail, /no-such-conn/);
+
+    assert.equal((await put('')).status, 200, 'unbinding is allowed');
+    assert.equal((await put('c1')).status, 200, 'binding to an existing connection is allowed');
+
+    // Older data may already point at a connection that is gone; renaming such a client must keep working
+    const store = new Database(path.join(dirA, 'tenant.db'));
+    try { store.prepare("UPDATE clients SET connection_id='long-gone' WHERE id='cl1'").run(); } finally { store.close(); }
+    const rename = await put('long-gone', 'Tenant Zero renamed');
+    assert.equal(rename.status, 200, await rename.text());
+    assert.equal((await put('c1')).status, 200);
   });
 
   it('a backup snapshot carries the connections with it', async () => {

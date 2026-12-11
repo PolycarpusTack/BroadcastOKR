@@ -11,6 +11,21 @@ function channelsAfter(db, id, channels) {
   return others + (Array.isArray(channels) ? channels.length : 0);
 }
 
+/**
+ * A client may only be bound to a connection that exists (review 2026-10-22,
+ * "accepted as known"; closed 2026-12-11). Only a *change* is checked: an
+ * unchanged value — even one left dangling by older data — and an empty one
+ * (unbound) stay writable, so renaming a client never starts failing.
+ */
+function connectionProblem(db, clientId, connectionId) {
+  if (connectionId == null || connectionId === '') return null;
+  if (typeof connectionId !== 'string') return 'connectionId must be a string';
+  const stored = clientId ? db.prepare('SELECT connection_id FROM clients WHERE id=?').get(clientId) : null;
+  if (stored && stored.connection_id === connectionId) return null;
+  if (db.prepare('SELECT 1 FROM connections WHERE id=?').get(connectionId)) return null;
+  return `unknown connection ${connectionId}; save the connection first or leave the client unbound`;
+}
+
 function toClientDTO(row) {
   return {
     id: row.id, name: row.name, connectionId: row.connection_id,
@@ -37,6 +52,8 @@ function createClientsRouter(db) {
       const count = db.prepare('SELECT COUNT(*) AS c FROM clients').get().c;
       if (count >= 1) return res.status(403).json({ error: 'single_tenant' });
     }
+    const badConnection = connectionProblem(db, null, c.connectionId);
+    if (badConnection) return res.status(400).json({ error: 'unknown_connection', detail: badConnection });
     const overCap = capViolation('channels', channelsAfter(db, c.id, c.channels));
     if (overCap) return res.status(403).json(overCap);
     db.prepare(`INSERT INTO clients (id, name, connection_id, logo, color, tags, channels, sql_overrides, monitor_until)
@@ -51,6 +68,8 @@ function createClientsRouter(db) {
 
   router.put('/:id', (req, res) => {
     const c = req.body;
+    const badConnection = connectionProblem(db, req.params.id, c.connectionId);
+    if (badConnection) return res.status(400).json({ error: 'unknown_connection', detail: badConnection });
     const overCap = capViolation('channels', channelsAfter(db, req.params.id, c.channels));
     if (overCap) return res.status(403).json(overCap);
     db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
@@ -75,4 +94,4 @@ function createClientsRouter(db) {
   return router;
 }
 
-module.exports = { createClientsRouter };
+module.exports = { createClientsRouter, connectionProblem };

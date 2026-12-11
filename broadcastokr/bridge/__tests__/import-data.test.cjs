@@ -178,4 +178,71 @@ describe('transactional import (real SQLite and HTTP routes)', () => {
     assert.throws(() => createImporter(db)(request({ clients: [{ ...client, id: 'other' }] }, { mode: 'replace', operationId: 'orphan-client' }), {}), /still references a client/);
     assert.equal(db.prepare('SELECT id FROM clients').get().id, 'c-import');
   });
+
+  // Review 2026-10-22 "accepted as known", closed 2026-12-11
+  describe('client connection binding', () => {
+    const addConnection = (id) => db.prepare("INSERT INTO connections (id, name, type, host) VALUES (?, 'PSI', 'oracle', 'db')").run(id);
+    const pinned = { isFleetAllowed: false, hasEntitlement: () => true, capViolation: () => null, tier: 'enterprise' };
+
+    it('a replace cannot rebind the pinned client to a connection that does not exist', () => {
+      addConnection('conn-real');
+      createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: 'conn-real' }] }), {});
+      assert.throws(() => createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: 'conn-ghost' }] }, { mode: 'replace', operationId: 'rebind' }), {}),
+        /unknown connection conn-ghost/);
+      assert.equal(db.prepare("SELECT connection_id FROM clients WHERE id='c-import'").get().connection_id, 'conn-real');
+    });
+
+    it('a replace may rebind to an existing connection or unbind', () => {
+      addConnection('conn-a');
+      addConnection('conn-b');
+      createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: 'conn-a' }] }), {});
+      createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: 'conn-b' }] }, { mode: 'replace', operationId: 'to-b' }), {});
+      assert.equal(db.prepare("SELECT connection_id FROM clients WHERE id='c-import'").get().connection_id, 'conn-b');
+      createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: '' }] }, { mode: 'replace', operationId: 'unbind' }), {});
+      assert.equal(db.prepare("SELECT connection_id FROM clients WHERE id='c-import'").get().connection_id, '');
+    });
+
+    it('an unchanged binding stays importable even when the connection is already gone (older data)', () => {
+      db.prepare("INSERT INTO clients (id, name, connection_id, color, channels) VALUES ('c-import', 'Old', 'conn-gone', '#000', '[]')").run();
+      createImporter(db, pinned)(request({ clients: [{ ...client, connectionId: 'conn-gone' }] }, { mode: 'replace', operationId: 'same' }), {});
+      assert.equal(db.prepare("SELECT name FROM clients WHERE id='c-import'").get().name, 'Imported client');
+    });
+
+    it('an append cannot bring in a client bound to an unknown connection', () => {
+      assert.throws(() => createImporter(db)(request({ clients: [{ ...client, connectionId: 'conn-ghost' }] }), {}), /unknown connection/);
+      assert.equal(db.prepare('SELECT COUNT(*) AS c FROM clients').get().c, 0);
+    });
+  });
+
+  describe('imported history actor', () => {
+    const withActor = (actor) => {
+      const rows = data();
+      rows.goals[0].keyResults[0].history[0].actor = actor;
+      return rows;
+    };
+
+    it('is stored trimmed', () => {
+      createImporter(db)(request(withActor('  Historical actor  ')), {});
+      assert.equal(db.prepare("SELECT actor FROM kr_history WHERE kr_id='kr-import'").get().actor, 'Historical actor');
+    });
+
+    for (const [label, actor] of [
+      ['blank', '   '],
+      ['too long', 'x'.repeat(121)],
+      ['a control character', 'Ali\u0007ce'],
+      ['a newline', 'Alice\nBob'],
+      ['a bidi override', 'Alice\u202Eecila'],
+      ['not a string', 42],
+    ]) {
+      it(`refuses ${label}, before any row is written`, () => {
+        assert.throws(() => createImporter(db)(request(withActor(actor)), {}), /invalid history entry/);
+        assert.equal(db.prepare('SELECT COUNT(*) AS c FROM goals').get().c, 0);
+      });
+    }
+
+    it('accepts 120 characters and non-Latin names', () => {
+      createImporter(db)(request(withActor('Zoë Ølstad-Πετρίδης ' + 'x'.repeat(100))), {});
+      assert.equal(db.prepare("SELECT length(actor) AS n FROM kr_history").get().n, 120);
+    });
+  });
 });
