@@ -50,6 +50,8 @@ const POSITIVE = [
   `SELECT COUNT(*) AS value FROM PSI.PSITRANSMISSION WHERE TX_TXDATE >= TRUNC(SYSDATE, 'MM')`,
   `SELECT t.x FROM t WHERE t.y = $1`,
   `SELECT 1 UNION ALL SELECT 2`,
+  `SELECT /* one */ 1 /* two */ AS v`,
+  `SELECT COUNT(*) AS value FROM SYS$OBJ$ WHERE a$b = 1`,
 ];
 
 const NEGATIVE = [
@@ -86,6 +88,13 @@ const NEGATIVE = [
   [`SELECT 1 /* unterminated`, /Unterminated block comment/],
   [`SELECT $$unterminated`, /Unterminated dollar/],
   [`select q'[unterminated' from dual`, /Unterminated alternative/],
+  // 2026-12-11 threat model: PostgreSQL nests block comments, so this ran COMMIT; DELETE
+  // on the real driver while the scanner saw one SELECT. Refused, in both dialects.
+  [`SELECT 1 /* /* */ '*/; COMMIT; DELETE FROM psi.x; -- '`, /Nested block comments/],
+  [`SELECT 1 /* outer /* inner */ still outer */ AS v`, /Nested block comments/],
+  // `$` is an identifier character: `a$x$` is one name, not the start of a $x$ quote
+  [`SELECT 1 AS a$x$; DELETE FROM t; SELECT $x$ AS b`, /Unterminated dollar|Multiple statements/],
+  [`SELECT 1 AS a$x$; DELETE FROM t`, /Multiple statements/],
 ];
 
 describe('sqlEnvelope: scanner corpus', () => {
@@ -131,8 +140,11 @@ function fakePg({ failOn } = {}) {
   const calls = [];
   const releases = [];
   const client = {
-    async query(text, values) {
-      calls.push([text, values]);
+    async query(textOrConfig, values) {
+      // runPgQuery passes a config object for the user's SQL (queryMode: 'extended')
+      const text = typeof textOrConfig === 'string' ? textOrConfig : textOrConfig.text;
+      if (typeof textOrConfig !== 'string') values = textOrConfig.values;
+      calls.push([text, values, typeof textOrConfig === 'string' ? undefined : textOrConfig.queryMode]);
       if (failOn && text === failOn) throw new Error('boom');
       return { rows: [{ value: '42' }] };
     },
@@ -185,6 +197,7 @@ describe('core read-only lifecycle (fake drivers)', () => {
     assert.deepEqual(pg.calls.map(([t]) => t),
       ['BEGIN READ ONLY', sql.replace(':start_date', '$1'), 'ROLLBACK', 'SELECT pg_advisory_unlock_all()']);
     assert.deepEqual(pg.calls[1][1], ['2026-01-01']);
+    assert.equal(pg.calls[1][2], 'extended', 'the extended protocol runs one statement only, binds or not');
     assert.deepEqual(pg.releases, [undefined]);
     assert.deepEqual(rows, [{ VALUE: 42 }]);
   });

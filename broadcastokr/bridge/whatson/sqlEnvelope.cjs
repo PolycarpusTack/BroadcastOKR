@@ -77,10 +77,16 @@ function scanSql(sql) {
     const c = src[i];
     const next = src[i + 1];
 
-    // Block comment
+    // Block comment. PostgreSQL nests them and Oracle does not, so the two
+    // dialects disagree on where `/* /* */ … */` ends; a nested opener is
+    // refused rather than guessed (`SELECT 1 /* /* */ '*/; COMMIT; DELETE …`
+    // looked like one SELECT here and ran the DELETE on PostgreSQL).
     if (c === '/' && next === '*') {
       const end = src.indexOf('*/', i + 2);
       if (end < 0) throw new SqlEnvelopeError('Unterminated block comment', 'unterminated_comment');
+      if (src.slice(i + 2, end).includes('/*')) {
+        throw new SqlEnvelopeError('Nested block comments are not allowed — remove the inner /*', 'nested_comment');
+      }
       hide(end + 2, ' ');
       continue;
     }
@@ -147,8 +153,10 @@ function scanSql(sql) {
       hide(j, "'?'");
       continue;
     }
-    // PostgreSQL dollar quoting: $$…$$ or $tag$…$tag$ (a bare $1 bind is not a tag)
-    if (c === '$') {
+    // PostgreSQL dollar quoting: $$…$$ or $tag$…$tag$ (a bare $1 bind is not a tag).
+    // `$` is also an identifier character in both dialects: `a$x$` is one
+    // identifier, not `a` followed by a quote, so a tag never follows one.
+    if (c === '$' && !isIdentChar(prev())) {
       const m = DOLLAR_TAG.exec(src.slice(i));
       if (m) {
         const tag = m[0];

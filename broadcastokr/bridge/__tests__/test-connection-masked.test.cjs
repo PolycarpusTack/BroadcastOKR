@@ -29,7 +29,22 @@ describe('resolveTestConnection', () => {
   });
 
   it('keeps every other field from the request, not from the store', () => {
-    const r = resolveTestConnection({ ...saved, host: 'other-host', password: '***' }, config);
-    assert.equal(r.host, 'other-host');
+    const r = resolveTestConnection({ ...saved, name: 'Renamed', schema: 'other', password: '***' }, config);
+    assert.equal(r.name, 'Renamed');
+    assert.equal(r.password, 'enc:v1:ciphertext');
+  });
+
+  // Threat model 2026-12-11, T2: the stored secret went to whatever host the caller named
+  it('withholds the stored secret when the server, port, database, account or type changed', () => {
+    for (const change of [{ host: 'attacker.example' }, { port: 6543 }, { service: 'other' }, { user: 'sys' }, { type: 'oracle' }]) {
+      const r = resolveTestConnection({ ...saved, ...change, password: '***' }, config);
+      assert.equal(r.password, undefined, JSON.stringify(change));
+      assert.equal(r.secretWithheld, true, JSON.stringify(change));
+    }
+  });
+
+  it('treats host case, whitespace and a numeric-vs-string port as the same target', () => {
+    const r = resolveTestConnection({ ...saved, host: ' DB ', port: '5432', password: '***' }, config);
+    assert.equal(r.password, 'enc:v1:ciphertext');
   });
 });

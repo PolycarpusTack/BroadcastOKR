@@ -116,6 +116,23 @@ describe('A-2-T3 PostgreSQL read-only acceptance (real driver)', { skip: SKIP },
     assert.equal(await count(), 3);
   });
 
+  it('nested block comments and $-identifiers (2026-12-11 bypasses) are refused, rows unchanged', async () => {
+    for (const sql of [
+      `SELECT 1 /* /* */ '*/; COMMIT; DELETE FROM review_only; -- '`,
+      `SELECT 1 AS a$x$; DELETE FROM review_only; SELECT $x$ AS b`,
+    ]) {
+      await assert.rejects(c.runQuery(conn, sql), (e) => e.name === 'SqlEnvelopeError', sql);
+    }
+    assert.equal(await count(), 3);
+  });
+
+  it('should the scanner ever miss one: the driver sends one statement only, so COMMIT cannot end READ ONLY', async () => {
+    // runPgQuery sits below assertReadOnlySelect: hand it two statements directly. Over the
+    // simple protocol this ran COMMIT-free DML inside READ ONLY's reach; with a COMMIT it deleted every row.
+    await assert.rejects(c.runPgQuery(conn, 'SELECT 1; COMMIT; DELETE FROM review_only'), /multiple commands|prepared statement/);
+    assert.equal(await count(), 3);
+  });
+
   it('after a refused write the pooled connection is clean and read-only again', async () => {
     for (let i = 0; i < 6; i++) {
       await assert.rejects(c.runQuery(conn, 'SELECT brokr_touch() AS value'));

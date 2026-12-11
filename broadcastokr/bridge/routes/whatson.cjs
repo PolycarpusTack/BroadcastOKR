@@ -21,8 +21,31 @@ function resolveTestConnection(body, config) {
   const masked = conn.password === undefined || conn.password === '' || conn.password === MASKED;
   if (!masked || !conn.id) return conn;
   const stored = (config.connections || []).find((c) => c.id === conn.id);
-  return stored ? { ...conn, password: stored.password } : conn;
+  if (!stored) return conn;
+  // The stored secret only goes back to the server it was saved for: with a
+  // changed host the caller would otherwise receive it (PostgreSQL hands the
+  // password to whichever server asks — threat model 2026-12-11, T2)
+  if (holdsSecret(stored) && !sameTarget(conn, stored)) return { ...conn, password: undefined, secretWithheld: true };
+  return { ...conn, password: stored.password };
 }
+
+const norm = (v) => (v == null ? '' : String(v).trim());
+/** Same database account on the same server: what a stored password was given for. */
+function sameTarget(a, b) {
+  return norm(a.type || 'oracle') === norm(b.type || 'oracle')
+    && norm(a.host).toLowerCase() === norm(b.host).toLowerCase()
+    && norm(a.port) === norm(b.port)
+    && norm(a.service) === norm(b.service)
+    && norm(a.user) === norm(b.user);
+}
+
+/** A stored value that is a real secret (a masked save of a new connection stores the mask itself). */
+const holdsSecret = (stored) => Boolean(stored && stored.password && stored.password !== MASKED);
+
+const PASSWORD_REQUIRED = {
+  error: 'password_required',
+  detail: 'The server, port, database or account changed: enter the password again. A saved password is only reused for the server it was saved for.',
+};
 
 /**
  * One readable line for a failed connection test. The route is owner-only and
@@ -111,6 +134,11 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
       if (cipher.unprotected && arrivingSecret) {
         return res.status(503).json(CREDENTIALS_UNPROTECTED);
       }
+      const keepsSecretElsewhere = incoming.connections.some((c) => {
+        const stored = c.password === MASKED && config.connections.find((x) => x.id === c.id);
+        return holdsSecret(stored) && !sameTarget(c, stored);
+      });
+      if (keepsSecretElsewhere) return res.status(400).json(PASSWORD_REQUIRED);
       incoming.connections = incoming.connections.map((c) => ({
         ...c,
         password: c.password === MASKED
@@ -140,7 +168,9 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
 
   // Test connection (supports both Oracle and PostgreSQL)
   router.post('/test-connection', async (req, res) => {
-    const { type, host, port, service, user, password, clientDir } = resolveTestConnection(req.body, loadConfig());
+    const resolved = resolveTestConnection(req.body, loadConfig());
+    if (resolved.secretWithheld) return res.json({ ok: false, message: PASSWORD_REQUIRED.detail });
+    const { type, host, port, service, user, password, clientDir } = resolved;
     const dbType = type || 'oracle';
     // The form sends a plaintext password; a stored connection re-tested from
     // the client sends back what it holds. `decrypt` passes plaintext through
@@ -190,8 +220,12 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     if (!conn.id) conn.id = `conn_${Date.now()}`;
     const idx = (config.connections || []).findIndex(c => c.id === conn.id);
     if (idx >= 0) {
-      // Preserve password if masked
-      conn.password = conn.password === MASKED ? config.connections[idx].password : encrypt(conn.password);
+      // Preserve password if masked — for the same server and account only
+      const stored = config.connections[idx];
+      if (conn.password === MASKED && holdsSecret(stored) && !sameTarget(conn, stored)) {
+        return res.status(400).json(PASSWORD_REQUIRED);
+      }
+      conn.password = conn.password === MASKED ? stored.password : encrypt(conn.password);
       config.connections[idx] = conn;
     } else {
       conn.password = encrypt(conn.password);
@@ -574,4 +608,4 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
   return router;
 }
 
-module.exports = { createWhatsonRouter, resolveTestConnection, describeConnectionError };
+module.exports = { createWhatsonRouter, resolveTestConnection, describeConnectionError, sameTarget };

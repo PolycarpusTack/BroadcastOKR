@@ -63,6 +63,11 @@ function createUsersRouter(db) {
   router.delete('/:id', (req, res) => {
     const id = parseNumericId(req.params.id);
     if (id === null) return res.status(400).json({ error: 'invalid_user_id' });
+    // An instance without an owner cannot be administered any more
+    const target = db.prepare('SELECT role FROM users WHERE id = ?').get(id);
+    if (target?.role === 'owner' && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get().n <= 1) {
+      return res.status(409).json({ error: 'last_owner', detail: 'This is the only owner. Make someone else owner first.' });
+    }
     // Teams that lose this lead (SET NULL) or member (CASCADE) change shape too
     deleteWithMarker(db, 'users', id, {
       invalidate: [{ table: 'teams', where: 'lead_id = ? OR id IN (SELECT team_id FROM team_members WHERE user_id = ?)', params: [id, id] }],

@@ -148,6 +148,15 @@ function createRbacMiddleware({ mode = 'desktop', insecureNoAuth = false, db } =
       }
     }
 
+    // Removing an owner is owner work too: a manager could otherwise delete the
+    // owner, who then came back as a member at the next sign-in (threat model T3)
+    if (req.method === 'DELETE' && /^\/api\/users\/[^/]+$/.test(path) && role !== 'owner') {
+      const targetId = parseNumericId(path.split('/').pop());
+      if (targetId === null) return res.status(400).json({ error: 'invalid_user_id' });
+      const existing = db.prepare('SELECT role FROM users WHERE id = ?').get(targetId);
+      if (existing?.role === 'owner') return res.status(403).json({ error: 'Only owners can remove owners' });
+    }
+
     const rule = POLICY.find((r) => r.method === req.method && r.path.test(path));
     if (!rule) return next();
 
