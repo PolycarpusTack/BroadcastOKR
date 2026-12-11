@@ -36,8 +36,8 @@ const BRIDGE_SCRIPT = path.join(__dirname, '..', 'bridge', 'server.cjs');
  * invisible in a packaged app.
  */
 let credentialKeyWarning;
-function credentialKey() {
-  const { key, warning } = loadOrCreateCredentialKey({
+async function credentialKey() {
+  const { key, warning } = await loadOrCreateCredentialKey({
     dataDir: path.join(app.getPath('userData'), 'bridge'),
     safeStorage,
   });
@@ -48,7 +48,7 @@ function credentialKey() {
 
 // Packaged builds must write DB/config/history/logs to userData — the install
 // directory (asar) is read-only.
-function bridgeEnv() {
+async function bridgeEnv() {
   if (isDev) return { ...process.env, BRIDGE_PORT: '3001' };
   const dataDir = path.join(app.getPath('userData'), 'bridge');
   return {
@@ -60,7 +60,7 @@ function bridgeEnv() {
     BRIDGE_LOG_DIR: path.join(dataDir, 'logs'),
     BRIDGE_BACKUP_DIR: path.join(dataDir, 'backups'),
     // Only supply ours if the operator has not set one themselves.
-    BRIDGE_ENCRYPTION_KEY: process.env.BRIDGE_ENCRYPTION_KEY || credentialKey(),
+    BRIDGE_ENCRYPTION_KEY: process.env.BRIDGE_ENCRYPTION_KEY || await credentialKey(),
   };
 }
 
@@ -93,15 +93,25 @@ function summarizeBridgeFailure(output, code) {
 
 // ── Bridge Process Management ──
 
-function startBridge() {
-  if (bridgeProcess) return { ok: true, message: 'Bridge already running' };
+// Unsealing the credential key is asynchronous, so a start is in flight for a
+// moment before the child exists. Every caller in that window (menu, renderer,
+// quit, stop) shares the one start instead of forking a second bridge.
+let bridgeStarting = null;
 
+function startBridge() {
+  if (bridgeProcess) return Promise.resolve({ ok: true, message: 'Bridge already running' });
+  if (!bridgeStarting) bridgeStarting = launchBridge().finally(() => { bridgeStarting = null; });
+  return bridgeStarting;
+}
+
+async function launchBridge() {
   try {
     if (!isDev) {
       require('fs').mkdirSync(path.join(app.getPath('userData'), 'bridge'), { recursive: true });
     }
+    const env = await bridgeEnv();
     bridgeProcess = fork(BRIDGE_SCRIPT, [], {
-      env: bridgeEnv(),
+      env,
       silent: true,
     });
 
@@ -176,7 +186,9 @@ function startBridge() {
 // Ask the bridge to close its database first (IPC: on Windows a signal is a
 // hard kill that leaves the WAL behind — R2 drill, r1-findings #42); kill it
 // only if it has not gone within 6 s. Resolves when the process is gone.
-function stopBridge() {
+// A start still in flight is let finish first, so its child is stopped too.
+async function stopBridge() {
+  if (bridgeStarting) await bridgeStarting;
   const child = bridgeProcess;
   if (!child) return Promise.resolve({ ok: true, message: 'Bridge not running' });
   bridgeProcess = null;
@@ -300,8 +312,8 @@ function createMenu() {
       submenu: [
         {
           label: 'Start Bridge Service',
-          click: () => {
-            const result = startBridge();
+          click: async () => {
+            const result = await startBridge();
             if (!result.ok) {
               const { dialog } = require('electron');
               dialog.showErrorBox('Bridge Error', result.message);
@@ -356,7 +368,7 @@ app.on('window-all-closed', () => {
 // Stop the bridge cleanly on quit: hold the quit until its database is closed
 let quitting = false;
 app.on('before-quit', (event) => {
-  if (quitting || !bridgeProcess) return;
+  if (quitting || (!bridgeProcess && !bridgeStarting)) return;
   event.preventDefault();
   quitting = true;
   stopBridge().finally(() => app.quit());
