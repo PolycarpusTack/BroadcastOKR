@@ -7,6 +7,7 @@ const { sha256Hex: sha256 } = require('../utils/crypto.cjs');
 
 const ENROL_TTL_MS = 15 * 60 * 1000;
 const MAX_RESULTS = 500;
+const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000; // a site clock may run a little ahead
 const PURGE_AFTER_DAYS = 30;
 
 /**
@@ -130,17 +131,28 @@ function createAgentRouters(db) {
         audit(db, req, `Rejected out-of-contract ingest from agent '${agent.name}'`);
         return res.status(400).json({ error: 'Only {krId, value:number, timestamp} may be ingested' });
       }
+      // The timestamp lands in history and orders it: a real instant, not ahead
+      // of the instance's clock (T6, 2026-12-11)
+      const at = Date.parse(r.timestamp);
+      if (!Number.isFinite(at) || at > Date.now() + MAX_CLOCK_SKEW_MS) {
+        audit(db, req, `Rejected ingest with a bad timestamp from agent '${agent.name}'`);
+        return res.status(400).json({ error: 'timestamp must be an ISO date that is not in the future', timestamp: r.timestamp });
+      }
+      r.timestamp = new Date(at).toISOString();
     }
 
     const findKR = db.prepare(`
-      SELECT kr.id, g.id AS goal_id, g.monitor_until, g.client_ids
+      SELECT kr.id, g.id AS goal_id, g.monitor_until, g.client_ids, g.archived
       FROM key_results kr JOIN goals g ON g.id = kr.goal_id WHERE kr.id = ?`);
     let applied = 0;
     const unknown = [];
+    const archived = [];
     const touchedGoals = new Set();
     for (const r of results) {
       const kr = findKR.get(r.krId);
       if (!kr) { unknown.push(r.krId); continue; }
+      // A closed period's record is read-only (R6-5); the bridge's own loop skips it too
+      if (kr.archived) { archived.push(r.krId); continue; }
       applySyncedValue(db, kr, r.value, r.timestamp);
       touchedGoals.add(kr.goal_id);
       applied++;
@@ -151,7 +163,7 @@ function createAgentRouters(db) {
 
     // One line per accepted push, so the tenant's log shows the agent is alive (finding 23).
     console.log(`  [agent] ${agent.name}: applied ${applied} value(s)${unknown.length ? `, unknown KR ids: ${unknown.join(', ')}` : ''}`);
-    res.json({ ok: true, applied, unknown });
+    res.json({ ok: true, applied, unknown, ...(archived.length ? { archived } : {}) });
   });
 
   return { ops, machine };

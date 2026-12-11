@@ -24,8 +24,6 @@ const CORS_ORIGINS = (process.env.BRIDGE_CORS_ORIGINS || 'http://localhost:5173,
   .map(s => s.trim());
 // Cloud modes use cookie sessions — CORS must allow credentials
 app.use(cors({ origin: CORS_ORIGINS, credentials: MODE !== 'desktop' }));
-const { mountJsonParsers } = require('./middleware/bodyParsers.cjs');
-mountJsonParsers(app);
 
 // ── Identity configuration (validated before anything mounts) ──
 
@@ -75,7 +73,14 @@ const { createProtocolMiddleware } = require('./middleware/protocol.cjs');
 
 const { createRbacMiddleware } = require('./middleware/rbac.cjs');
 if (MODE !== 'desktop') app.set('trust proxy', 1);
-app.use(createRateLimitMiddleware({ sessionKeyed: MODE !== 'desktop' }));
+const liveSession = db.prepare("SELECT 1 FROM sessions WHERE id = ? AND expires_at > ? AND absolute_expires_at > ?");
+app.use(createRateLimitMiddleware({
+  sessionKeyed: MODE !== 'desktop',
+  isLiveSession: (id) => { const now = new Date().toISOString(); return !!liveSession.get(id, now, now); },
+}));
+// Bodies (up to 20 MB on import) are parsed only after the limiter (T7)
+const { mountJsonParsers } = require('./middleware/bodyParsers.cjs');
+mountJsonParsers(app);
 app.use(createProtocolMiddleware());
 app.use(createAuthMiddleware({ mode: MODE, apiKey: BRIDGE_API_KEY, db, insecureNoAuth: INSECURE_NO_AUTH, operatorToken: process.env.BRIDGE_OPERATOR_TOKEN }));
 app.use(createRbacMiddleware({ mode: MODE, insecureNoAuth: INSECURE_NO_AUTH, db }));
