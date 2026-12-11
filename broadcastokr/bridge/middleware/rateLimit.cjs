@@ -9,7 +9,9 @@ const { canonicalPath } = require('./auth.cjs');
  * Defaults: 600 requests / 60s (generous for an internal tool that polls
  * KPIs and syncs state, but enough to blunt runaway loops or abuse).
  */
-function createRateLimitMiddleware({ sessionKeyed = false } = {}) {
+const SESSION_ID = /^[0-9a-f]{64}$/;
+
+function createRateLimitMiddleware({ sessionKeyed = false, isLiveSession = () => false } = {}) {
   const windowMs = Number(process.env.BRIDGE_RATE_WINDOW_MS) || 60_000;
   const max = Number(process.env.BRIDGE_RATE_LIMIT) || 600;
 
@@ -24,10 +26,14 @@ function createRateLimitMiddleware({ sessionKeyed = false } = {}) {
     // The anonymous fallback goes through ipKeyGenerator: an IPv6 client is
     // keyed by its /56, not by an address it can rotate (ERR_ERL_KEY_GEN_IPV6,
     // surfaced on the R1 rig).
+    // Only a cookie that names a live session earns its own bucket: a caller
+    // inventing a new cookie per request used to get a fresh bucket each time
+    // and was never throttled (threat model T7, 2026-12-11).
     ...(sessionKeyed ? {
       keyGenerator: (req) => {
         const m = /(?:^|;\s*)brokr_session=([^;]+)/.exec(req.headers.cookie || '');
-        return m ? m[1] : (req.ip ? ipKeyGenerator(req.ip) : 'unknown');
+        if (m && SESSION_ID.test(m[1]) && isLiveSession(m[1])) return `s:${m[1]}`;
+        return req.ip ? ipKeyGenerator(req.ip) : 'unknown';
       },
     } : {}),
     message: { error: 'Too many requests — slow down and retry shortly.' },
