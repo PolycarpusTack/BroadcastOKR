@@ -31,7 +31,7 @@ const pinOf = (pem) => `sha256/${crypto.createHash('sha256')
   .update(new crypto.X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' })).digest('base64')}`;
 const PIN_A = NO_OPENSSL ? `sha256/${Buffer.alloc(32, 1).toString('base64')}` : pinOf(certA);
 const PIN_B = NO_OPENSSL ? `sha256/${Buffer.alloc(32, 2).toString('base64')}` : pinOf(certB);
-process.on('exit', () => fs.rmSync(TLS, { recursive: true, force: true }));
+process.on('exit', () => fs.rmSync(TLS, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
 describe('agent instance pinning', { skip: NO_OPENSSL }, () => {
   let server, base;
@@ -104,7 +104,7 @@ describe('agent instance pinning', { skip: NO_OPENSSL }, () => {
       const config = JSON.parse(fs.readFileSync(path.join(dir, 'agent-config.json'), 'utf8'));
       assert.deepEqual(config.pins, [PIN_B, PIN_A]);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -123,7 +123,7 @@ describe('agent instance pinning', { skip: NO_OPENSSL }, () => {
       assert.equal(config.caFile, caPath);
       assert.equal(received.at(-1).url, '/api/agent/enroll');
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

@@ -40,7 +40,7 @@ describe('createConfigStore (SQLite)', () => {
 
   afterEach(() => {
     db.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('an empty database loads the default config shape', () => {
