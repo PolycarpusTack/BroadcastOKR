@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { startMockIdp } = require('./helpers/mockIdp.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // End-to-end shared-metrics channel: a client instance pushes only its
 // opted-in KR values into a cockpit instance; the cockpit validates strictly.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const COCKPIT_PORT = 5300 + Math.floor(Math.random() * 40);
-const CLIENT_PORT = COCKPIT_PORT + 41;
+const COCKPIT_PORT = freePort();
+const CLIENT_PORT = freePort();
 const COCKPIT = `http://127.0.0.1:${COCKPIT_PORT}`;
 const CLIENT = `http://127.0.0.1:${CLIENT_PORT}`;
 

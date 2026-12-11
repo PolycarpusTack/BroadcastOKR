@@ -11,7 +11,8 @@ const path = require('node:path');
 const SERVER = path.join(__dirname, '..', 'server.cjs');
 const FIXTURES = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'protocol-v1', 'requests.json'), 'utf8'));
 const { MIN_SUPPORTED } = require('../protocol.cjs');
-const PORT = 5500 + Math.floor(Math.random() * 90);
+const { freePort } = require('./helpers/ports.cjs');
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe(`FF-5: protocol v${FIXTURES.protocol} golden fixtures`, () => {

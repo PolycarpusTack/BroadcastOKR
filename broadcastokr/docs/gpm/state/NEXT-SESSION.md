@@ -1,6 +1,65 @@
 # Pickup Prompt — Next Session
 
-## 2026-11-26 — local gates merged (paste this block)
+## 2026-12-11 (late) — five PRs waiting on Yannick (paste this block)
+
+We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current
+on the newest branch (`deps/replace-exceljs`). Nothing below is merged yet; origin/main is still `c8c18d1`.
+
+**Open PRs, merge order:**
+1. #7 (`deps/playwright-electron`) → #8 (`feat/safestorage-async`) → #11 (`deps/replace-exceljs`): a chain, each contains the one before.
+2. #9 (`fix/deep-link-after-sso`, finding #41) and #10 (`fix/import-hardening`) are independent of everything.
+   Expect trivial conflicts in a test file's `require` lines and in CLAUDE.md's test counts: keep both sides, recount.
+3. Then Dependabot #1 (TypeScript 6.0.3): checked locally on top of #7/#8, needs no code change; rebase and merge on green CI.
+   TypeScript 7 waits for typescript-eslint support (from TS 7.1, beta). #4 closed (types must match Node 22/24).
+4. After #7: check that Dependabot closed #2, #3, #5 itself.
+
+**Done late 2026-12-11:**
+- #10: clients may only bind to a connection that exists (import and `POST`/`PUT /api/clients`, `400 unknown_connection`;
+  unchanged or empty bindings stay writable); imported `history[].actor` must be a plain name (≤ 120, no control/bidi).
+- #11: exceljs → `read-excel-file` / `write-excel-file`. Formula cells import as their value (were `[object Object]`).
+  Chunk 958 → 145 kB, audit 17 → 12 (only the electron-builder build chain left). Fixtures in
+  `src/utils/__tests__/fixtures/` were written by exceljs. Not checked: re-importing a file Excel itself saved
+  (Excel opened files read-only in the sandbox) — Yannick to try once by hand.
+
+**Still waiting on Yannick:** the IT request (`C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 is the BrOKR staging host) — not sent.
+
+## 2026-12-11 — dependency upkeep, PR #7 (paste this block)
+
+We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current.
+PR #7 (`deps/playwright-electron`) is **still open on GitHub** (2026-12-11: Yannick thought it was merged; origin/main was `c8c18d1`). PR #8 (`feat/safestorage-async`, base main) contains #7's commits: merge #7 first, then #8 shows only its own.
+
+**Done on 2026-12-11 (PR #7):**
+- Playwright 1.60 → 1.66; CI e2e back on `ubuntu-latest`.
+- Electron 41 → **45** (41/42 are out of support; only 43–45 get fixes). better-sqlite3 12 → **13 (N-API)**:
+  one binary for Node and Electron, no more rebuild dance. Packaged NSIS build smoke-tested with an isolated
+  profile; a key sealed by Electron 41 unseals under 45 (desktop updates keep their passwords).
+- **Finding #45 (R4) fixed:** owner-only agent files on Windows kept explicit ACL entries for others
+  (the Codex sandbox gives `CodexSandboxUsers` read on new `%TEMP%` files). `bridge/utils/secretFile.cjs`
+  now removes outsiders by SID and re-checks; `exposure()` checks Windows too.
+- `npm update` within ranges + `npm audit fix`: react 19.3.1, morgan, react-router-dom 7.18.7 (3 high),
+  cross-spawn 7.1.2 (critical). Bridge lockfile 0 advisories.
+- The Codex SQL workbench (`../whats-on-semantic-query-workbench/` + zip) is git-ignored on purpose.
+
+**Next, in order:**
+1. PR #7: CI green → Yannick merges. After the merge, Dependabot should close #2, #3, #5 itself; check.
+2. Docker host / staging: the IT request (`C:\whatsOn\IT-REQUEST-2026-10-20.md`) is **still not sent** (2026-12-11).
+3. **Done 2026-12-11, PR #8 (after #7):** `electron/credentialKey.cjs` on the async `safeStorage` API;
+   sync/async blobs interchangeable both ways (41 ↔ 45, Windows). Bridge tests now take OS-assigned ports
+   (`helpers/ports.cjs`) and the agent CLI runs async in `agent.test.cjs` (keep-alive `other side closed`).
+   Not checked: macOS Keychain / Linux libsecret behaviour of the async API — no such machine here.
+4. Decide Dependabot #1 (TypeScript 6 — 7 is out) and #4 (@types/node 25 vs runtime Node 22/24).
+5. Backlog: finding #41 (deep link lost right after SSO sign-in); the low review items in
+   `plans/2026-10-21-persistence-correctness/evidence.md`.
+
+**Gotchas learned today:**
+- Corporate TLS proxy: node downloads (Electron headers, binaries) fail with `SELF_SIGNED_CERT_IN_CHAIN`;
+  use `NODE_OPTIONS=--use-system-ca`. Never disable TLS checks.
+- Git Bash's `whoami` shadows Windows' — call `System32\whoami.exe` / `icacls.exe` by full path.
+- `icacls /restore` needs SeRestorePrivilege; `/save` (read the DACL as SDDL) needs nothing.
+- The packaged app only starts its bridge when the renderer asks (`electronAPI.bridgeStart()`); drive it with
+  Playwright's `_electron.launch({ executablePath, args: ['--user-data-dir=…'] })` to keep the real profile out.
+
+## 2026-11-26 — local gates merged
 
 We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current.
 main `a3347cd` (PR #6 merged), CI green on all five jobs, no open branches with unmerged work
