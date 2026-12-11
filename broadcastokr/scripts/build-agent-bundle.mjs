@@ -59,6 +59,62 @@ writeFileSync(join(staging, 'package.json'), JSON.stringify({
   optionalDependencies: bridgePkg.optionalDependencies,
 }, null, 2) + '\n');
 
+/**
+ * The drivers' dependency tree, exactly as the bridge's reviewed lockfile has
+ * it, as npm-shrinkwrap.json (the lockfile npm honours inside a package). The
+ * customer site runs `npm ci` and gets these versions and integrity hashes —
+ * not whatever the registry resolves on install day (2026-12-11 dependency
+ * audit). A package outside the lockfile, or a range the lock doesn't satisfy,
+ * fails the build.
+ */
+function driverShrinkwrap(lock, roots) {
+  const packages = lock.packages;
+  // npm's lookup: the nearest node_modules/<name> walking up from the requirer
+  const locate = (from, dep) => {
+    let base = from;
+    for (;;) {
+      const candidate = `${base ? `${base}/` : ''}node_modules/${dep}`;
+      if (packages[candidate]) return candidate;
+      if (!base) return null;
+      const cut = base.lastIndexOf('/node_modules/');
+      base = cut < 0 ? '' : base.slice(0, cut);
+    }
+  };
+  const picked = new Set();
+  const visit = (key) => {
+    if (picked.has(key)) return;
+    picked.add(key);
+    const entry = packages[key];
+    for (const dep of Object.keys({ ...entry.dependencies, ...entry.optionalDependencies })) {
+      const at = locate(key, dep);
+      if (!at) throw new Error(`${dep} (needed by ${key}) is not in bridge/package-lock.json`);
+      visit(at);
+    }
+  };
+  for (const name of Object.keys(roots)) {
+    const at = locate('', name);
+    if (!at) throw new Error(`${name} is not in bridge/package-lock.json`);
+    visit(at);
+  }
+  const out = {
+    name: 'brokr-agent',
+    version,
+    lockfileVersion: 3,
+    requires: true,
+    packages: { '': { name: 'brokr-agent', version, license: undefined, bin: { 'brokr-agent': 'agent.cjs' }, engines: { node: '>=22' }, optionalDependencies: roots } },
+  };
+  for (const key of [...picked].sort()) {
+    const { dev, devOptional, peer, ...entry } = packages[key];
+    void dev; void devOptional; void peer;
+    out.packages[key] = { ...entry, optional: true };
+  }
+  return out;
+}
+
+const bridgeLock = JSON.parse(readFileSync(join(BRIDGE, 'package-lock.json'), 'utf8'));
+const shrinkwrap = driverShrinkwrap(bridgeLock, bridgePkg.optionalDependencies);
+writeFileSync(join(staging, 'npm-shrinkwrap.json'), JSON.stringify(shrinkwrap, null, 2) + '\n');
+
 writeFileSync(join(staging, 'README.md'), `# BroadcastOKR connector agent ${version}
 
 Runs at the customer site, outbound-only. It executes the SQL in its local
@@ -66,7 +122,7 @@ Runs at the customer site, outbound-only. It executes the SQL in its local
 values to the BroadcastOKR instance. No SQL ever arrives from the cloud.
 
 \`\`\`bash
-npm install                      # installs the optional DB driver(s) available for this platform
+npm ci                           # the driver versions pinned in npm-shrinkwrap.json (reviewed with the release)
 node agent.cjs enroll --instance https://<instance> --token <enrolment token> --name "<site>" --dir /etc/brokr-agent
 node agent.cjs run --dir /etc/brokr-agent
 \`\`\`
@@ -153,4 +209,4 @@ function tarGz(dir, prefix) {
 const tarball = join(OUT, `${name}.tgz`);
 rmSync(tarball, { force: true });
 writeFileSync(tarball, tarGz(staging, name));
-console.log(`OK: ${relative(ROOT, tarball)} (${FILES.length} files, require graph closed)`);
+console.log(`OK: ${relative(ROOT, tarball)} (${FILES.length} files, require graph closed, ${Object.keys(shrinkwrap.packages).length - 1} pinned driver packages)`);
