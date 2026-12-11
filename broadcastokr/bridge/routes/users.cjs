@@ -3,6 +3,7 @@ const { audit } = require('../audit.cjs');
 const { capViolation, editorCountAfter } = require('../entitlements.cjs');
 const { parseNumericId } = require('../utils/ids.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
+const { userWorkCount, reassignUserWork } = require('../cascades.cjs');
 
 function toUserDTO(row) {
   return {
@@ -63,10 +64,28 @@ function createUsersRouter(db) {
   router.delete('/:id', (req, res) => {
     const id = parseNumericId(req.params.id);
     if (id === null) return res.status(400).json({ error: 'invalid_user_id' });
-    // Teams that lose this lead (SET NULL) or member (CASCADE) change shape too
-    deleteWithMarker(db, 'users', id, {
-      invalidate: [{ table: 'teams', where: 'lead_id = ? OR id IN (SELECT team_id FROM team_members WHERE user_id = ?)', params: [id, id] }],
-    });
+    // Goals and tasks need an owner: they move to `reassignTo` in the same
+    // transaction (they used to move only in the client store, and the FK
+    // then refused the delete)
+    const work = userWorkCount(db, id);
+    const hasWork = work.goals + work.tasks > 0;
+    const reassignTo = req.query.reassignTo === undefined ? null : parseNumericId(String(req.query.reassignTo));
+    if (hasWork) {
+      if (reassignTo === null) {
+        return res.status(409).json({ error: 'user_has_work', goals: work.goals, tasks: work.tasks,
+          detail: `This person owns ${work.goals} goal(s) and ${work.tasks} task(s): choose who takes them over.` });
+      }
+      if (reassignTo === id || !db.prepare('SELECT 1 FROM users WHERE id = ?').get(reassignTo)) {
+        return res.status(400).json({ error: 'invalid_reassign_target' });
+      }
+    }
+    db.transaction(() => {
+      if (hasWork) reassignUserWork(db, id, reassignTo);
+      // Teams that lose this lead (SET NULL) or member (CASCADE) change shape too
+      deleteWithMarker(db, 'users', id, {
+        invalidate: [{ table: 'teams', where: 'lead_id = ? OR id IN (SELECT team_id FROM team_members WHERE user_id = ?)', params: [id, id] }],
+      });
+    })();
     res.json({ ok: true });
   });
 
