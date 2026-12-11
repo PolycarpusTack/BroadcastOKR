@@ -91,7 +91,7 @@ ${out.slice(-1500)}`;
       throw e;
     } finally {
       if (child.exitCode === null) child.kill();
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -111,7 +111,7 @@ ${out.slice(-1500)}`;
       assert.equal(r.row?.title, 'written before the stop');
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

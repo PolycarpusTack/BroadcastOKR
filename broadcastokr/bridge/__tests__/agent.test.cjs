@@ -55,7 +55,7 @@ describe('connector agent', () => {
 
   after(() => {
     server?.kill();
-    fs.rmSync(agentDir, { recursive: true, force: true });
+    fs.rmSync(agentDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('enrols via the CLI with a one-time token; identity, data key and config are owner-only', async () => {

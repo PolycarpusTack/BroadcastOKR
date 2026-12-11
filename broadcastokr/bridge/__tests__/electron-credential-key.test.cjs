@@ -24,7 +24,7 @@ describe('desktop credential key (review 2026-09-02, F3)', () => {
   const now = () => new Date('2026-09-02T20:00:00Z');
 
   beforeEach(() => { dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brokr-key-')); });
-  afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  afterEach(() => fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it('mints a sealed, self-describing key on first run and reads it back', () => {
     const ss = fakeSafeStorage(true);
