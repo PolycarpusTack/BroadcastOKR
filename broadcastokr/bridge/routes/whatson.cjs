@@ -1,7 +1,7 @@
 const { createRouter } = require('../utils/router.cjs');
 const {
   oracledb, pg, assertSelectOnly, buildBinds, scalarResult, SCALAR_MESSAGES,
-  getTablesQuery, getColumnsQuery, wrapPreviewQuery, getTestQuery,
+  getTablesQuery, getColumnsQuery, wrapPreviewQuery, getTestQuery, oracleLibDir,
 } = require('../whatson/core.cjs');
 const { getKpiTemplates } = require('../whatson/templates.cjs');
 const { applySyncedValue } = require('../liveSync.cjs');
@@ -160,7 +160,7 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
         }
       } else {
         if (!oracledb) return res.json({ ok: false, message: 'oracledb driver not installed. Run: npm install oracledb' });
-        try { oracledb.initOracleClient({ libDir: clientDir || undefined }); } catch {}
+        try { oracledb.initOracleClient({ libDir: oracleLibDir({ clientDir }, { connectionClientDir: !cloud }) }); } catch { /* already initialised */ }
         const conn = await oracledb.getConnection({
           user, password: decryptedPassword,
           connectString: `${host}:${port}/${service}`,
@@ -348,6 +348,13 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     const kpi = req.body;
     if (!kpi.id) kpi.id = `kpi_${Date.now()}`;
     const idx = (config.kpiDefinitions || []).findIndex(k => k.id === kpi.id);
+    const previous = idx >= 0 ? config.kpiDefinitions[idx] : null;
+    // A Dashboard KPI is SQL every poll runs (T9)
+    forgetKpiPoll();
+    if (!previous) auditSql(req, `Added Dashboard KPI '${kpi.name || kpi.id}'`);
+    else if (previous.sql !== kpi.sql || previous.connectionId !== kpi.connectionId) {
+      auditSql(req, `Changed the query of Dashboard KPI '${kpi.name || kpi.id}'`);
+    }
     if (idx >= 0) {
       config.kpiDefinitions[idx] = kpi;
     } else {
@@ -361,6 +368,8 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     const config = loadConfig();
     config.kpiDefinitions = (config.kpiDefinitions || []).filter(k => k.id !== req.params.id);
     saveConfig(config);
+    auditSql(req, `Deleted Dashboard KPI '${req.params.id}'`);
+    forgetKpiPoll();
     res.json({ ok: true });
   });
 
@@ -394,7 +403,31 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
   });
 
   // Get all live KPI values (poll all)
+  // One poll pass serves every session (T8, 2026-12-11): concurrent requests
+  // share the pass in flight, and a pass younger than KPI_POLL_MIN_MS is
+  // answered from memory. Every signed-in browser used to run every KPI
+  // against WHATS'ON (up to 15 s each) and append its own history points.
+  const KPI_POLL_MIN_MS = Number(process.env.BRIDGE_KPI_POLL_MIN_MS) || 30_000;
+  let pollCache = null;
+  let pollInFlight = null;
+  const forgetKpiPoll = () => { pollCache = null; };
+
   router.get('/kpi/poll', async (req, res) => {
+    if (pollCache && Date.now() - pollCache.at < KPI_POLL_MIN_MS) return res.json(pollCache.results);
+    if (!pollInFlight) {
+      pollInFlight = runKpiPoll()
+        .then((results) => { pollCache = { at: Date.now(), results }; return results; })
+        .finally(() => { pollInFlight = null; });
+    }
+    try {
+      res.json(await pollInFlight);
+    } catch (err) {
+      console.error('KPI poll failed:', err);
+      res.status(500).json({ error: 'KPI poll failed' });
+    }
+  });
+
+  async function runKpiPoll() {
     const config = loadConfig();
     const history = loadHistory();
     const results = [];
@@ -435,8 +468,8 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     }
 
     saveHistory(history);
-    res.json(results);
-  });
+    return results;
+  }
 
   /**
    * Is this query exactly the one stored on the KR it names? Non-owners may

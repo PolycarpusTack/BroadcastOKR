@@ -36,6 +36,7 @@ const FILES = [
   'utils/crypto.cjs',
   'utils/secretFile.cjs',
   'utils/atomicWrite.cjs',
+  'utils/tokenFetch.cjs',
   ...readdirSync(join(BRIDGE, 'whatson')).filter((f) => f.endsWith('.cjs')).map((f) => `whatson/${f}`),
 ];
 
