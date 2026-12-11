@@ -32,6 +32,7 @@ import { editionLabel, editionTitle } from './editions/editionLabel';
 import { BUILD_EDITION, FLEET_IN_BUILD, setRuntimeMode, setRuntimeLicence, hasFeature, type TenancyMode, type Tier } from './editions/entitlements';
 import { logger } from './utils/logger';
 import { useSetupWizard } from './components/wizard/useSetupWizard';
+import { useReturnAfterSignIn } from './hooks/useReturnAfterSignIn';
 
 export default function App() {
   const [createTaskOpen, setCreateTaskOpen] = useState(false);
@@ -65,6 +66,7 @@ export default function App() {
   const { toast } = useToast();
   const { hydrateLog } = useActivityLog();
   const { authStatus, signIn, currentUser, permissions } = useAuth();
+  useReturnAfterSignIn(authStatus);
 
   // Tenancy: the bridge's health.mode wins over the build-time edition
   const mode: TenancyMode = useMemo(() => {
