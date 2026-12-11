@@ -1,0 +1,118 @@
+# BroadcastOKR — Status
+
+**Updated:** 2026-12-11. **main:** `c8c18d1` (PR #6, 2026-11-26). **Released:** 0.9.2 (2026-09-04, CI).
+**Mode:** DELIVERY (`mode.md`). The pickup prompt for the next session is `NEXT-SESSION.md`.
+
+## In one paragraph
+
+The product is built: three editions (desktop, client instance, Mediagenix cockpit), live KRs on
+WHATS'ON (Oracle/PostgreSQL), templates per client, history and reports, connector agent, licence
+tiers, release pipeline. In December 2026 the work was upkeep and hardening:
+
+- dependencies;
+- a K01 kit review (seven agents);
+- a threat model, of which everything that needs no product decision has been fixed;
+- the server-side cascade bug.
+
+All of it waits in **eleven open PRs**. Nothing has been merged since 2026-11-26. The bottleneck is
+merging, then a 0.9.3 release, then a staging host from IT.
+
+## Open pull requests (2026-12-11), all with green CI
+
+| PR | Branch | What | Depends on |
+|---|---|---|---|
+| #7 | `deps/playwright-electron` | Electron 45, better-sqlite3 13 (N-API), Playwright 1.66, finding #45 (Windows ACL) | — |
+| #8 | `feat/safestorage-async` | async `safeStorage`; test ports from the OS (`freePort`) | #7 |
+| #11 | `deps/replace-exceljs` | exceljs → read/write-excel-file (exact pins); chunk 958 → 145 kB, audit 17 → 12 | #8 |
+| #9 | `fix/deep-link-after-sso` | finding #41: deep link survives SSO sign-in | — |
+| #10 | `fix/import-hardening` | clients bind only to existing connections; history actor validated | — |
+| #12 | `fix/security-envelope` | **T1** nested comments / multi-statement in Postgres (exploit reproduced), **T2** stored password sent to a new host, **T3** manager deletes owner / last owner | — |
+| #13 | `fix/server-side-cascades` | deleting users/templates/clients and rebinding a client's connection cascade on the bridge | — |
+| #14 | `fix/agent-bundle-lockfile` | agent bundle ships `npm-shrinkwrap.json`; sites install with `npm ci` | — |
+| #15 | `fix/security-round-2` | **T5** cockpit reads owner-only, **T6** agent timestamp/archived goals, **T7** rate limit keyed on live sessions | — |
+| #16 | `fix/security-round-3` | **T8** KPI poll coalesced, **T9** SQL/binding audit, **T10** tokens https-only without redirects, **T11** CSP/HSTS, **T12** Oracle lib path desktop-only | — |
+| #17 | `docs/status-and-cleanup` | this status, the pickup prompt, doc cleanup | — |
+
+**Merge order:**
+1. #12, #13, #15, #16 (security and correctness).
+2. #7 → #8 → #11.
+3. #9, #10, #14, #17 at any time.
+4. Then Dependabot #1 (TypeScript 6; it needs no code change). Check that Dependabot closed #2, #3 and #5 itself after #7.
+
+**Expected conflicts** (small; keep both sides):
+
+| File | Between |
+|---|---|
+| `bridge/routes/users.cjs` | #12 / #13 |
+| `bridge/routes/clients.cjs` | #10 / #13 / #16 |
+| `bridge/middleware/rbac.cjs` | #12 / #15 |
+| `bridge/server.cjs` | #15 / #16 |
+| `scripts/build-agent-bundle.mjs` | #14 / #16 |
+| `docs/saas/readiness/r1-findings.md` | #7 / #12 |
+
+CLAUDE.md test counts need a recount after the chain.
+
+## Threat model 2026-12-11 (K01 kit): where each finding stands
+
+| # | Finding | State |
+|---|---|---|
+| T1 | SQL envelope: Postgres nested comments + simple-protocol multi-statement | fixed, #12 |
+| T2 | Stored DB password reused for a changed host (test-connection / save) | fixed, #12 |
+| T3 | Manager could delete an owner; last owner deletable | fixed, #12 |
+| T4 | Any account the IdP accepts becomes a member | **open: needs a decision** (domain allowlist, IdP group or invite) |
+| T5 | Cockpit reads (tenant hosts, agents, usage) open to every role | fixed, #15 |
+| T6 | Agent ingest: free-form timestamp, archived goals | fixed, #15. **Open:** binding KRs to one agent server-side (migration + UI) |
+| T7 | Rate limit bypass with invented cookies; bodies parsed before the limiter | fixed, #15 |
+| T8 | `/api/kpi/poll` ran every KPI per session | fixed, #16 |
+| T9 | SQL and binding changes not audited | fixed, #16 |
+| T10 | Tokens over plain http and across redirects | fixed, #16 |
+| T11 | No CSP / frame / HSTS headers | fixed, #16 (checked in Chromium: 7 pages, 0 violations) |
+| T12 | `clientDir` from a web request on cloud instances | fixed, #16. Detailed connection errors kept on purpose (they are the diagnostics) |
+
+## Other K01 review results, not yet acted on
+
+- **Architecture:**
+  - the store knows HTTP routes;
+  - some UI calls `bridgeFetch` directly;
+  - the importer requires routes;
+  - the history cap lives in three places.
+- **Tests:**
+  - no cloud-edition E2E in CI;
+  - the route contract checks paths only, not bodies;
+  - a replayed check-in could roll back;
+  - the change-poll loop is untested;
+  - pure logic runs under jsdom;
+  - CI runs `node --test` directly instead of `run.cjs`.
+- **Context:** CLAUDE.md can lose about half its length. Its "Current State" duplicates this file.
+- **Dependencies:**
+  - oracledb 6 vs current 26 (thick-mode check needed);
+  - the Excel libraries have a single maintainer (pinned in #11);
+  - no SBOM.
+
+## Waiting on Yannick (not code)
+
+1. **Merge** the PRs above, then tag **0.9.3**. `release.yml` builds installers, images and the agent bundle from the tag.
+2. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
+   The host blocks R2 on staging, A-4 (fresh image SSO journey), the pen test and the cloud E2E.
+3. **Decisions:** T4 (who may sign in) and T6 (agent ↔ KR binding).
+4. **By hand, once:** re-import an `.xlsx` that Excel itself saved (#11). The sandbox could not save from Excel.
+5. **Design partner:** there is still no customer on a client instance.
+
+## Parked
+
+- **Cockpit usage metrics** (2026-10-01): lab spike done (`docs/saas/usage-spike/README.md`). It waits for
+  remote access to a client environment to run `remote_check_oracle.sql`.
+- **v1.1:** AI assistance for KR queries (`docs/saas/2026-09-03-query-assist-spike.md`); OKR ideas
+  (`okr-ideas-from-dashforge-2026-10-05.md`); PostgreSQL tooling for hosted tenants
+  (`docs/saas/2026-10-13-postgres-tooling-hosted-tenants.md`).
+
+## Local environment facts (this PC)
+
+- **Demo databases** on PostgreSQL 17 `:5433` (`wonpoc`, `wonpoc_jp`, …) are **read-only for BrOKR**. Never write to them.
+  - `brokr_reader` has SELECT on `wonpoc_jp` schema `psi` (granted 2026-12-11 with Yannick's approval).
+  - Disposable `brokr_*` databases may be created and dropped.
+- **Desktop dev run:** `npm run electron:dev` does not work in cmd, because `&` runs sequentially. Start Vite and
+  `npx electron .` separately.
+- **Corporate TLS proxy:** prefix Node downloads with `NODE_OPTIONS=--use-system-ca`. Never disable TLS checks.
+- **Untracked on purpose:** `../whats-on-semantic-query-workbench/` and its zip. Never commit them.
+- **Bridge suite on Windows:** on main, without #7/#8, expect two noise failures: the agent ACL case, and EBUSY on a `.db` cleanup.
