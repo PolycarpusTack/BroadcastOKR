@@ -3,7 +3,7 @@
 ## 2026-12-11 — dependency upkeep, PR #7 (paste this block)
 
 We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current.
-PR #7 (`deps/playwright-electron`) is **still open on GitHub** (2026-12-11: Yannick thought it was merged; origin/main was `c8c18d1`). PR #8 (`feat/safestorage-async`) is stacked on it: merge #7 first, then retarget #8 to main.
+PR #7 (`deps/playwright-electron`) is **still open on GitHub** (2026-12-11: Yannick thought it was merged; origin/main was `c8c18d1`). PR #8 (`feat/safestorage-async`, base main) contains #7's commits: merge #7 first, then #8 shows only its own.
 
 **Done on 2026-12-11 (PR #7):**
 - Playwright 1.60 → 1.66; CI e2e back on `ubuntu-latest`.
@@ -20,7 +20,7 @@ PR #7 (`deps/playwright-electron`) is **still open on GitHub** (2026-12-11: Yann
 **Next, in order:**
 1. PR #7: CI green → Yannick merges. After the merge, Dependabot should close #2, #3, #5 itself; check.
 2. Docker host / staging: the IT request (`C:\whatsOn\IT-REQUEST-2026-10-20.md`) is **still not sent** (2026-12-11).
-3. **Done 2026-12-11, PR #8 (stacked on #7):** `electron/credentialKey.cjs` on the async `safeStorage` API;
+3. **Done 2026-12-11, PR #8 (after #7):** `electron/credentialKey.cjs` on the async `safeStorage` API;
    sync/async blobs interchangeable both ways (41 ↔ 45, Windows). Bridge tests now take OS-assigned ports
    (`helpers/ports.cjs`) and the agent CLI runs async in `agent.test.cjs` (keep-alive `other side closed`).
    Not checked: macOS Keychain / Linux libsecret behaviour of the async API — no such machine here.
