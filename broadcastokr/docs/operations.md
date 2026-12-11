@@ -364,7 +364,9 @@ installers, pushes the instance images
 `ghcr.io/<owner>/broadcastokr-instance:<version>-client` and `…-cockpit` (also
 `latest-client` / `latest-cockpit`), builds the connector-agent bundle
 (`brokr-agent-<version>.tgz`: `agent.cjs`, the WHATS'ON core, a manifest with the
-DB drivers as optional dependencies, a README), and publishes a GitHub Release
+DB drivers as optional dependencies, an `npm-shrinkwrap.json` that pins the drivers
+to the versions and hashes in `bridge/package-lock.json` — the site installs with
+`npm ci` — and a README), and publishes a GitHub Release
 with generated notes, the installers and the agent bundle attached, and the image
 names in the notes. FF-5 fixtures for a new protocol version are captured in the
 same run and land as a pull request.

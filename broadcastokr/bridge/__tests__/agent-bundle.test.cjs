@@ -34,6 +34,23 @@ describe('connector-agent bundle', () => {
     assert.ok(manifest.optionalDependencies.pg && manifest.optionalDependencies.oracledb);
     assert.equal(manifest.dependencies, undefined, 'the agent needs no hard dependency beyond Node');
 
+    // The site installs the drivers the release was reviewed with, not what the
+    // registry resolves on install day (2026-12-11 dependency audit)
+    const shrinkwrap = JSON.parse(fs.readFileSync(path.join(staging, 'npm-shrinkwrap.json'), 'utf8'));
+    const bridgeLock = require('../package-lock.json');
+    assert.equal(shrinkwrap.lockfileVersion, 3);
+    assert.deepEqual(shrinkwrap.packages[''].optionalDependencies, manifest.optionalDependencies);
+    for (const driver of ['node_modules/pg', 'node_modules/oracledb']) {
+      assert.ok(shrinkwrap.packages[driver], `${driver} missing from the shrinkwrap`);
+    }
+    for (const [key, entry] of Object.entries(shrinkwrap.packages)) {
+      if (!key) continue;
+      assert.equal(entry.version, bridgeLock.packages[key].version, `${key} must match the bridge lockfile`);
+      assert.equal(entry.integrity, bridgeLock.packages[key].integrity, `${key} integrity`);
+      assert.ok(entry.integrity && entry.resolved.startsWith('https://registry.npmjs.org/'), `${key} must be pinned to the registry with a hash`);
+    }
+    assert.match(fs.readFileSync(path.join(staging, 'README.md'), 'utf8'), /npm ci/);
+
     // The entrypoint loads from the staging dir (drivers optional) and prints usage
     const run = spawnSync(process.execPath, [path.join(staging, 'agent.cjs')], { encoding: 'utf8', cwd: staging });
     assert.match(run.stdout + run.stderr, /usage/i);
