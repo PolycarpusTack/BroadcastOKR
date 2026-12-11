@@ -3,12 +3,13 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { startMockIdp } = require('./helpers/mockIdp.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // UI-bypass battery: roles are enforced at the API, not in the sidebar.
 // Every check here talks straight to routes with a session cookie.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 5000 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const CLIENT_ID = 'brokr-rbac-test';
 

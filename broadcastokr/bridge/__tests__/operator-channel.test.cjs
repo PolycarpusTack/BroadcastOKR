@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // R6-1: the operator channel. The cockpit registers a tenant instance (URL +
 // per-instance operator token), then manages that instance's WHATS'ON
@@ -12,8 +13,8 @@ const path = require('node:path');
 // an allowlist. ADR: docs/gpm/state/r6-backlog-2026-09-03.md (ST0).
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const COCKPIT_PORT = 6300 + Math.floor(Math.random() * 40);
-const TENANT_PORT = COCKPIT_PORT + 41;
+const COCKPIT_PORT = freePort();
+const TENANT_PORT = freePort();
 const COCKPIT = `http://127.0.0.1:${COCKPIT_PORT}`;
 const TENANT = `http://127.0.0.1:${TENANT_PORT}`;
 const OPERATOR_TOKEN = 'op-secret-for-the-test';

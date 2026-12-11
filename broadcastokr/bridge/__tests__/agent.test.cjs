@@ -1,18 +1,38 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { runAgentPass } = require('../agentCore.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Connector agent v1: one-time enrolment → revocable per-agent token,
 // outbound-only pushes, scalar-only ingest, no SQL over the network.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
 const AGENT = path.join(__dirname, '..', 'agent.cjs');
-const PORT = 5400 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
+
+/**
+ * Run the agent CLI without blocking this process. execFileSync froze the event
+ * loop for seconds (enroll writes three owner-only files), the bridge closed the
+ * idle keep-alive socket meanwhile, and the next fetch reused the dead socket:
+ * "fetch failed — other side closed" (2026-12-11, only under a full parallel run).
+ */
+function runCli(args, { input = '', env = process.env } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [AGENT, ...args], { env });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`agent ${args[0]} exited ${code}: ${err}`))));
+    child.stdin.end(input);
+  });
+}
 
 const { assertOwnerOnly } = require('./helpers/ownerOnly.cjs');
 
@@ -62,9 +82,7 @@ describe('connector agent', () => {
     const minted = await (await fetch(`${BASE}/api/agents/enrol-token`, json('POST', {}))).json();
     assert.ok(minted.token);
 
-    const out = execFileSync(process.execPath, [
-      AGENT, 'enroll', '--instance', BASE, '--token', minted.token, '--name', 'AETN site', '--dir', agentDir,
-    ]).toString();
+    const out = await runCli(['enroll', '--instance', BASE, '--token', minted.token, '--name', 'AETN site', '--dir', agentDir]);
     assert.ok(out.includes('Enrolled as agent_'));
 
     const identity = JSON.parse(fs.readFileSync(path.join(agentDir, 'agent-identity.json'), 'utf8'));
@@ -121,26 +139,24 @@ describe('connector agent', () => {
     assert.deepEqual(res.unknown, ['kr-ghost']);
   });
 
-  it('encrypt-password reads stdin and writes a value run can decrypt with the enrolment key', () => {
-    const out = execFileSync(process.execPath, [AGENT, 'encrypt-password', '--dir', agentDir], {
+  it('encrypt-password reads stdin and writes a value run can decrypt with the enrolment key', async () => {
+    const out = (await runCli(['encrypt-password', '--dir', agentDir], {
       input: 's3cret-pw\n', env: { ...process.env, AGENT_DATA_KEY: '' },
-    }).toString().trim();
+    })).trim();
     assert.match(out, /^enc:v1:/);
     const key = fs.readFileSync(path.join(agentDir, 'agent-data-key'), 'utf8').trim();
     assert.equal(agentDecrypt(out, key), 's3cret-pw');
     // AGENT_DATA_KEY still overrides the file
-    const viaEnv = execFileSync(process.execPath, [AGENT, 'encrypt-password', '--dir', agentDir], {
+    const viaEnv = (await runCli(['encrypt-password', '--dir', agentDir], {
       input: 'x', env: { ...process.env, AGENT_DATA_KEY: 'env-key' },
-    }).toString().trim();
+    })).trim();
     assert.equal(agentDecrypt(viaEnv, 'env-key'), 'x');
   });
 
   it('a re-enrolment keeps the data key, so stored passwords stay readable', async () => {
     const before = fs.readFileSync(path.join(agentDir, 'agent-data-key'), 'utf8');
     const minted = await (await fetch(`${BASE}/api/agents/enrol-token`, json('POST', {}))).json();
-    const out = execFileSync(process.execPath, [
-      AGENT, 'enroll', '--instance', BASE, '--token', minted.token, '--name', 'AETN site', '--dir', agentDir,
-    ], { env: { ...process.env, AGENT_DATA_KEY: '' } }).toString();
+    const out = await runCli(['enroll', '--instance', BASE, '--token', minted.token, '--name', 'AETN site', '--dir', agentDir], { env: { ...process.env, AGENT_DATA_KEY: '' } });
     assert.match(out, /data key kept/);
     assert.equal(fs.readFileSync(path.join(agentDir, 'agent-data-key'), 'utf8'), before);
     // run uses the new identity from here on

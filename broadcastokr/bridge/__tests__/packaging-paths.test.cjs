@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Packaged builds run the bridge from a read-only install directory, so every
 // writable path must be overridable via env (electron/main.cjs bridgeEnv()).
@@ -12,7 +13,7 @@ const path = require('node:path');
 // imported from; nothing is written there any more.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 3500 + Math.floor(Math.random() * 400);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe('bridge writable paths are env-overridable', () => {

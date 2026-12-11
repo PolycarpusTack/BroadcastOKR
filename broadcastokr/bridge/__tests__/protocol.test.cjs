@@ -4,9 +4,10 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { PROTOCOL_VERSION, MIN_SUPPORTED } = require('../protocol.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 4600 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe('protocol version contract', () => {

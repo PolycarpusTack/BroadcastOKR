@@ -2,9 +2,10 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 4300 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe('activity log API', () => {
