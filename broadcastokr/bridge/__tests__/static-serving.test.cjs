@@ -41,7 +41,7 @@ describe('static app serving (client mode)', () => {
 
   after(() => {
     if (server) server.kill();
-    fs.rmSync(appDir, { recursive: true, force: true });
+    fs.rmSync(appDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('serves the app shell at / and as SPA fallback for non-API paths', async () => {

@@ -13,7 +13,7 @@ const SCRIPT = path.join(ROOT, 'scripts', 'build-agent-bundle.mjs');
 
 describe('connector-agent bundle', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'brokr-agent-bundle-'));
-  after(() => fs.rmSync(out, { recursive: true, force: true }));
+  after(() => fs.rmSync(out, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it('builds a tarball whose require graph is closed and whose entrypoint runs', () => {
     const build = spawnSync(process.execPath, [SCRIPT, '--out', out], { encoding: 'utf8' });

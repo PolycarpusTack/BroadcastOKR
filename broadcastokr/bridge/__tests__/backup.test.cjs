@@ -18,7 +18,7 @@ describe('backup', () => {
 
   afterEach(() => {
     db.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('writes a consistent snapshot that can be reopened', async () => {
