@@ -1,3 +1,5 @@
+const { tokenFetch, tokenTargetProblem } = require('../utils/tokenFetch.cjs');
+
 /**
  * Cockpit → tenant call over the operator channel (R6-1). One place for the
  * header, the timeout and the "what came back" shape, so every proxy route
@@ -11,7 +13,7 @@ async function callTenant({ instanceUrl, operatorToken }, method, path, body, { 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`${instanceUrl}${path}`, {
+    const res = await tokenFetch(`${instanceUrl}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',
@@ -34,6 +36,8 @@ async function callTenant({ instanceUrl, operatorToken }, method, path, body, { 
 function normalizeInstanceUrl(value) {
   const url = String(value || '').trim().replace(/\/+$/, '');
   if (!/^https?:\/\/[^\s/]+/.test(url)) return null;
+  // It receives the operator token: https, or http only to localhost (T10)
+  if (tokenTargetProblem(url)) return null;
   return url;
 }
 

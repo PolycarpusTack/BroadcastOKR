@@ -149,7 +149,19 @@ function scalarResult(rows, messages) {
  * `drivers` lets a test hand in a fake pg/oracledb and observe the exact
  * statements the lifecycle sends (ADR-A2); production uses the real modules.
  */
-function createWhatsonCore({ decryptPassword, drivers = {} }) {
+/**
+ * Where the Oracle client library is loaded from. ORACLE_CLIENT_DIR, set by
+ * whoever runs the process, always wins. A connection's own `clientDir` is
+ * honoured only where the person editing connections also owns the machine
+ * (desktop, and the agent's operator-owned config): on a cloud instance it is
+ * a path on the server, chosen by a web request, that a native library is
+ * loaded from (threat model T12, 2026-12-11).
+ */
+function oracleLibDir(connConfig, { connectionClientDir = true } = {}) {
+  return process.env.ORACLE_CLIENT_DIR || (connectionClientDir ? connConfig?.clientDir : undefined) || undefined;
+}
+
+function createWhatsonCore({ decryptPassword, drivers = {}, connectionClientDir = true }) {
   const oracledb = Object.hasOwn(drivers, 'oracledb') ? drivers.oracledb : loadedOracledb;
   const pg = Object.hasOwn(drivers, 'pg') ? drivers.pg : loadedPg;
   const oraclePools = new Map();
@@ -162,8 +174,7 @@ function createWhatsonCore({ decryptPassword, drivers = {} }) {
     if (oraclePools.has(key)) return oraclePools.get(key);
 
     try {
-      const clientDir = process.env.ORACLE_CLIENT_DIR || connConfig.clientDir || undefined;
-      oracledb.initOracleClient({ libDir: clientDir });
+      oracledb.initOracleClient({ libDir: oracleLibDir(connConfig, { connectionClientDir }) });
     } catch { /* already initialized */ }
 
     const pool = await oracledb.createPool({
@@ -324,4 +335,5 @@ module.exports = {
   wrapPreviewQuery,
   getTestQuery,
   createWhatsonCore,
+  oracleLibDir,
 };

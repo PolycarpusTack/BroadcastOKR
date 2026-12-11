@@ -64,7 +64,7 @@ function createCockpitRouter(db, { cipher } = {}) {
     if (!row) return res.status(404).json({ error: 'Unknown client' });
     const { instanceUrl: rawUrl, operatorToken } = req.body || {};
     const instanceUrl = rawUrl === undefined ? (row.instance_url || '') : (rawUrl === '' ? '' : normalizeInstanceUrl(rawUrl));
-    if (instanceUrl === null) return res.status(400).json({ error: 'instanceUrl must be an http(s) URL' });
+    if (instanceUrl === null) return res.status(400).json({ error: 'instanceUrl must be an https:// URL (http:// only to localhost)' });
 
     const arrivingSecret = operatorToken && operatorToken !== MASKED;
     if (arrivingSecret && cipher?.unprotected) {

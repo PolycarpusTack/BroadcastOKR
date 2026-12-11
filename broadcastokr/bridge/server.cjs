@@ -24,6 +24,10 @@ const CORS_ORIGINS = (process.env.BRIDGE_CORS_ORIGINS || 'http://localhost:5173,
   .map(s => s.trim());
 // Cloud modes use cookie sessions — CORS must allow credentials
 app.use(cors({ origin: CORS_ORIGINS, credentials: MODE !== 'desktop' }));
+if (MODE !== 'desktop') {
+  const { createSecurityHeadersMiddleware } = require('./middleware/securityHeaders.cjs');
+  app.use(createSecurityHeadersMiddleware({ https: /^https:\/\//.test(process.env.BRIDGE_BASE_URL || '') }));
+}
 const { mountJsonParsers } = require('./middleware/bodyParsers.cjs');
 mountJsonParsers(app);
 
@@ -122,6 +126,8 @@ if (MODE === 'client' && process.env.BRIDGE_COCKPIT_URL && process.env.BRIDGE_SH
 }
 if (MODE === 'client' && process.env.BRIDGE_COCKPIT_URL && process.env.BRIDGE_SHARE_TOKEN && hasEntitlement('sharing')) {
   const { startSharePushLoop } = require('./cockpit/pushLoop.cjs');
+  const urlProblem = require('./utils/tokenFetch.cjs').tokenTargetProblem(process.env.BRIDGE_COCKPIT_URL);
+  if (urlProblem) console.error(`  BRIDGE_COCKPIT_URL ${urlProblem}: the share token will not be sent.`);
   const shareIntervalMs = Number(process.env.BRIDGE_SHARE_INTERVAL_MS) || 5 * 60 * 1000;
   startSharePushLoop(db, {
     cockpitUrl: process.env.BRIDGE_COCKPIT_URL,
@@ -191,7 +197,8 @@ if (startupWarnings > 0) {
   console.log(`  ${startupWarnings} startup warning(s) — see stderr.`);
 }
 
-const core = createWhatsonCore({ decryptPassword: cipher.decrypt });
+// A connection's clientDir names a library path on this machine: desktop only (T12)
+const core = createWhatsonCore({ decryptPassword: cipher.decrypt, connectionClientDir: MODE === 'desktop' });
 
 // Mounted here rather than with the tenant routers because the operator
 // channel stores each tenant's operator token under the credential cipher.

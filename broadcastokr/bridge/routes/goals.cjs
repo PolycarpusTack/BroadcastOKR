@@ -1,5 +1,5 @@
 const { createRouter } = require('../utils/router.cjs');
-const { audit } = require('../audit.cjs');
+const { audit, auditLiveQueryChanges } = require('../audit.cjs');
 const { sha256Hex } = require('../utils/crypto.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
 
@@ -229,7 +229,7 @@ function createGoalsRouter(db) {
 
   // POST /api/goals — create. The whole aggregate lands or nothing does; a
   // retry with the same client-generated id gets 409 duplicate with the row.
-  const createGoal = db.transaction((g) => {
+  const createGoal = db.transaction((g, req) => {
     const problem = goalBodyProblem(g, { create: true });
     if (problem) return { status: 400, body: { error: 'invalid_goal', detail: problem } };
     const current = getGoalDTO(db, g.id);
@@ -246,12 +246,13 @@ function createGoalsRouter(db) {
 
     if (g.keyResults?.length) {
       upsertKeyResults(db, g.id, g.keyResults);
+      auditLiveQueryChanges(db, req, g.title, new Map(), g.keyResults);
     }
     return { status: 201, body: { ok: true, id: g.id } };
   });
 
   router.post('/', (req, res) => {
-    const out = createGoal(req.body);
+    const out = createGoal(req.body, req);
     res.status(out.status).json(out.body);
   });
 
@@ -282,9 +283,10 @@ function createGoalsRouter(db) {
     }
 
     if (g.keyResults) {
-      const beforeShared = new Map(db.prepare('SELECT id, shared_with_mediagenix AS s FROM key_results WHERE goal_id = ?')
-        .all(id).map(r => [r.id, !!r.s]));
+      const beforeRows = db.prepare('SELECT id, shared_with_mediagenix AS s, live_config FROM key_results WHERE goal_id = ?').all(id);
+      const beforeShared = new Map(beforeRows.map(r => [r.id, !!r.s]));
       upsertKeyResults(db, id, g.keyResults);
+      auditLiveQueryChanges(db, req, g.title, new Map(beforeRows.map(r => [r.id, r.live_config])), g.keyResults);
       for (const kr of g.keyResults) {
         const was = beforeShared.get(kr.id);
         if (was !== undefined && was !== !!kr.sharedWithMediagenix) {
