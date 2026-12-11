@@ -434,7 +434,8 @@ export const useStore = create<AppStore>()(
             ? { ...t, clientIds: t.clientIds.filter((cid) => cid !== id) }
             : t),
         }));
-        bridgeDelete(`/api/clients/${id}`).catch(bridgeWriteFailed);
+        // The bridge unlinks (or with cascade deletes) the goals and tasks itself
+        bridgeDelete(`/api/clients/${id}${cascade ? '?cascade=1' : ''}`).catch(bridgeWriteFailed);
       },
 
       addUser: (user) => {
@@ -451,10 +452,11 @@ export const useStore = create<AppStore>()(
       },
 
       deleteUser: (id, reassignTo) => {
+        const current = get().users;
+        if (current.length <= 1) return;
+        const target = reassignTo ?? current.find((u) => u.id !== id)?.id;
+        if (target === undefined) return;
         set((s) => {
-          if (s.users.length <= 1) return {};
-          const remaining = s.users.filter((u) => u.id !== id);
-          const target = reassignTo ?? remaining[0]?.id;
           return {
             users: s.users.filter((u) => u.id !== id),
             tasks: s.tasks.map((t) => (t.assignee === id ? { ...t, assignee: target } : t)),
@@ -466,7 +468,8 @@ export const useStore = create<AppStore>()(
             })),
           };
         });
-        bridgeDelete(`/api/users/${id}`).catch(bridgeWriteFailed);
+        // The bridge moves the goals and tasks in the same transaction as the delete
+        bridgeDelete(`/api/users/${id}?reassignTo=${target}`).catch(bridgeWriteFailed);
       },
 
       addTeam: (team) => {
@@ -516,7 +519,7 @@ export const useStore = create<AppStore>()(
             ? s.goals.filter((g) => g.templateId !== id)
             : s.goals.map((g) => g.templateId === id ? { ...g, templateId: undefined } : g),
         }));
-        bridgeDelete(`/api/goal-templates/${id}`).catch(bridgeWriteFailed);
+        bridgeDelete(`/api/goal-templates/${id}${cascade ? '?cascade=1' : ''}`).catch(bridgeWriteFailed);
       },
 
       materializeTemplate: (templateId, clientIds, ownerIndex = 0) => {

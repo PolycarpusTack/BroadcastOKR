@@ -1,6 +1,7 @@
 const { createRouter } = require('../utils/router.cjs');
 const { isFleetAllowed } = require('../editions.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
+const { detachClient, rebindClientConnection } = require('../cascades.cjs');
 const { capViolation } = require('../entitlements.cjs');
 
 /** Channels licensed across the instance's clients, after this client's write. */
@@ -53,13 +54,22 @@ function createClientsRouter(db) {
     const c = req.body;
     const overCap = capViolation('channels', channelsAfter(db, req.params.id, c.channels));
     if (overCap) return res.status(403).json(overCap);
-    db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
-      sql_overrides=?, monitor_until=?, updated_at=datetime('now') WHERE id=?`)
-      .run(c.name, c.connectionId || '', c.logo || null, c.color,
-        c.tags ? JSON.stringify(c.tags) : null,
-        JSON.stringify(c.channels || []),
-        c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null,
-        c.monitorUntil || null, req.params.id);
+    const before = db.prepare('SELECT connection_id FROM clients WHERE id = ?').get(req.params.id);
+    const nextConnectionId = c.connectionId || '';
+    db.transaction(() => {
+      db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
+        sql_overrides=?, monitor_until=?, updated_at=datetime('now') WHERE id=?`)
+        .run(c.name, nextConnectionId, c.logo || null, c.color,
+          c.tags ? JSON.stringify(c.tags) : null,
+          JSON.stringify(c.channels || []),
+          c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null,
+          c.monitorUntil || null, req.params.id);
+      // A new connection: the client's live KRs follow it, and its channels in
+      // goal/task scopes (they came from the old database) are dropped
+      if (before && before.connection_id !== nextConnectionId) {
+        rebindClientConnection(db, req.params.id, before.connection_id, nextConnectionId);
+      }
+    })();
     res.json({ ok: true });
   });
 
@@ -68,7 +78,12 @@ function createClientsRouter(db) {
       const count = db.prepare('SELECT COUNT(*) AS c FROM clients').get().c;
       if (count <= 1) return res.status(403).json({ error: 'single_tenant' });
     }
-    deleteWithMarker(db, 'clients', req.params.id);
+    // Goals, tasks, users and teams that name the client are unlinked — or,
+    // with `?cascade=1`, the goals and tasks that belonged only to it go too
+    db.transaction(() => {
+      detachClient(db, req.params.id, req.query.cascade === '1');
+      deleteWithMarker(db, 'clients', req.params.id);
+    })();
     res.json({ ok: true });
   });
 
