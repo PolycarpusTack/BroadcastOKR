@@ -3,7 +3,7 @@
 ## 2026-12-11 — dependency upkeep, PR #7 (paste this block)
 
 We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current.
-Branch `deps/playwright-electron`, **PR #7 open** (not merged; check its CI first). main is still `c8c18d1`.
+PR #7 (`deps/playwright-electron`) is **still open on GitHub** (2026-12-11: Yannick thought it was merged; origin/main was `c8c18d1`). PR #8 (`feat/safestorage-async`) is stacked on it: merge #7 first, then retarget #8 to main.
 
 **Done on 2026-12-11 (PR #7):**
 - Playwright 1.60 → 1.66; CI e2e back on `ubuntu-latest`.
@@ -20,9 +20,10 @@ Branch `deps/playwright-electron`, **PR #7 open** (not merged; check its CI firs
 **Next, in order:**
 1. PR #7: CI green → Yannick merges. After the merge, Dependabot should close #2, #3, #5 itself; check.
 2. Docker host / staging: the IT request (`C:\whatsOn\IT-REQUEST-2026-10-20.md`) is **still not sent** (2026-12-11).
-3. `electron/credentialKey.cjs` to the async `safeStorage` API before Electron 46 (sync calls removed there).
-   Check first that `decryptStringAsync` reads blobs written by `encryptString` (same seal/unseal trick as
-   on 2026-12-11: seal with one runtime, open with the other, same `--user-data-dir`).
+3. **Done 2026-12-11, PR #8 (stacked on #7):** `electron/credentialKey.cjs` on the async `safeStorage` API;
+   sync/async blobs interchangeable both ways (41 ↔ 45, Windows). Bridge tests now take OS-assigned ports
+   (`helpers/ports.cjs`) and the agent CLI runs async in `agent.test.cjs` (keep-alive `other side closed`).
+   Not checked: macOS Keychain / Linux libsecret behaviour of the async API — no such machine here.
 4. Decide Dependabot #1 (TypeScript 6 — 7 is out) and #4 (@types/node 25 vs runtime Node 22/24).
 5. Backlog: finding #41 (deep link lost right after SSO sign-in); the low review items in
    `plans/2026-10-21-persistence-correctness/evidence.md`.
