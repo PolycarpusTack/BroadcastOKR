@@ -14,20 +14,7 @@ const AGENT = path.join(__dirname, '..', 'agent.cjs');
 const PORT = 5400 + Math.floor(Math.random() * 90);
 const BASE = `http://127.0.0.1:${PORT}`;
 
-/** 0600 on POSIX; on Windows the ACL lists no principal but the user, SYSTEM and Administrators, and nothing is inherited. */
-function assertOwnerOnly(file) {
-  if (process.platform !== 'win32') {
-    assert.equal(fs.statSync(file).mode & 0o777, 0o600, file);
-    return;
-  }
-  const acl = execFileSync('icacls', [file], { encoding: 'utf8' });
-  assert.doesNotMatch(acl, /\(I\)/, `inherited entries left on ${file}:
-${acl}`);
-  for (const who of ['Everyone', 'Users', 'Authenticated Users', 'Iedereen', 'Gebruikers']) {
-    assert.ok(!acl.includes(`${who}:`), `${who} can read ${file}:
-${acl}`);
-  }
-}
+const { assertOwnerOnly } = require('./helpers/ownerOnly.cjs');
 
 const json = (method, body, extra = {}) => ({
   method, headers: { 'Content-Type': 'application/json', ...extra },
