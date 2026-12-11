@@ -1,5 +1,28 @@
 # Pickup Prompt — Next Session
 
+## 2026-12-11 (late) — five PRs waiting on Yannick (paste this block)
+
+We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current
+on the newest branch (`deps/replace-exceljs`). Nothing below is merged yet; origin/main is still `c8c18d1`.
+
+**Open PRs, merge order:**
+1. #7 (`deps/playwright-electron`) → #8 (`feat/safestorage-async`) → #11 (`deps/replace-exceljs`): a chain, each contains the one before.
+2. #9 (`fix/deep-link-after-sso`, finding #41) and #10 (`fix/import-hardening`) are independent of everything.
+   Expect trivial conflicts in a test file's `require` lines and in CLAUDE.md's test counts: keep both sides, recount.
+3. Then Dependabot #1 (TypeScript 6.0.3): checked locally on top of #7/#8, needs no code change; rebase and merge on green CI.
+   TypeScript 7 waits for typescript-eslint support (from TS 7.1, beta). #4 closed (types must match Node 22/24).
+4. After #7: check that Dependabot closed #2, #3, #5 itself.
+
+**Done late 2026-12-11:**
+- #10: clients may only bind to a connection that exists (import and `POST`/`PUT /api/clients`, `400 unknown_connection`;
+  unchanged or empty bindings stay writable); imported `history[].actor` must be a plain name (≤ 120, no control/bidi).
+- #11: exceljs → `read-excel-file` / `write-excel-file`. Formula cells import as their value (were `[object Object]`).
+  Chunk 958 → 145 kB, audit 17 → 12 (only the electron-builder build chain left). Fixtures in
+  `src/utils/__tests__/fixtures/` were written by exceljs. Not checked: re-importing a file Excel itself saved
+  (Excel opened files read-only in the sandbox) — Yannick to try once by hand.
+
+**Still waiting on Yannick:** the IT request (`C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 is the BrOKR staging host) — not sent.
+
 ## 2026-12-11 — dependency upkeep, PR #7 (paste this block)
 
 We're continuing BroadcastOKR (app in `broadcastokr/`). **Talk to Yannick in plain Dutch.** `CLAUDE.md` is current.
