@@ -258,6 +258,24 @@ describe('server-enforced RBAC (client mode)', () => {
     assert.equal(viaConfigMasked.status, 200);
   });
 
+  it('only an owner removes an owner, and the last owner stays (threat model T3)', async () => {
+    const users = await (await fetch(`${BASE}/api/users`, { headers: { Cookie: owner } })).json();
+    const ownerUserId = users.find((u) => u.name === 'Owner One').id;
+    // The member was promoted to manager above: managers delete people, but not an owner
+    assert.equal(users.find((u) => u.id === memberUserId).role, 'manager');
+    const byManager = await fetch(`${BASE}/api/users/${ownerUserId}`, json('DELETE', undefined, member));
+    assert.equal(byManager.status, 403);
+    assert.match((await byManager.json()).error, /Only owners can remove owners/);
+    // …nor through the path shapes Express also routes
+    assert.equal((await fetch(`${BASE}/API/USERS/${ownerUserId}/`, json('DELETE', undefined, member))).status, 403);
+
+    const lastOwner = await fetch(`${BASE}/api/users/${ownerUserId}`, json('DELETE', undefined, owner));
+    assert.equal(lastOwner.status, 409);
+    assert.equal((await lastOwner.json()).error, 'last_owner');
+    const after = await (await fetch(`${BASE}/api/users`, { headers: { Cookie: owner } })).json();
+    assert.ok(after.some((u) => u.id === ownerUserId && u.role === 'owner'));
+  });
+
   it('owners can do all of it', async () => {
     assert.equal((await fetch(`${BASE}/api/goals/g1`, json('DELETE', undefined, owner))).status, 200);
     const client = await fetch(`${BASE}/api/clients`, json('POST', { id: 'c1', name: 'Pinned', connectionId: '', color: '#000', channels: [] }, owner));
