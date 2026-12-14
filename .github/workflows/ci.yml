@@ -106,25 +106,23 @@ jobs:
     # its lockfile with no application node_modules around. Prove that graph
     # resolves every runtime module on its own — including the lazily imported
     # SSO client — before an image that only "builds and answers /api/health"
-    # gets published.
+    # gets published. It runs in the image's own base (node:22-slim: no Python,
+    # no compiler) with the Dockerfile's install command, so a native module
+    # that tries to compile fails here and not at release time (v0.9.3).
     runs-on: ubuntu-latest
+    container: node:22-slim
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Isolated bridge install (lockfile only)
+      - name: Isolated bridge install (lockfile only, as in the Dockerfile)
         run: |
           set -e
           mkdir -p /tmp/bridge-runtime
           cp broadcastokr/bridge/package.json broadcastokr/bridge/package-lock.json /tmp/bridge-runtime/
           cd /tmp/bridge-runtime
-          npm ci --omit=dev
+          npm ci --omit=dev --ignore-scripts
 
       - name: Runtime import contract
         working-directory: /tmp/bridge-runtime
         run: |
-          node -e "for (const m of [\"express\",\"better-sqlite3\",\"cors\",\"dotenv\",\"express-rate-limit\",\"morgan\",\"rotating-file-stream\"]) require(m); import(\"openid-client\").then((o) => { if (typeof o.discovery !== \"function\") throw new Error(\"openid-client v6 API missing\"); console.log(\"bridge runtime graph OK\"); })"
+          node -e "for (const m of [\"express\",\"better-sqlite3\",\"cors\",\"dotenv\",\"express-rate-limit\",\"morgan\",\"rotating-file-stream\"]) require(m); new (require(\"better-sqlite3\"))(\":memory:\").prepare(\"SELECT 1\").get(); import(\"openid-client\").then((o) => { if (typeof o.discovery !== \"function\") throw new Error(\"openid-client v6 API missing\"); console.log(\"bridge runtime graph OK\"); })"
