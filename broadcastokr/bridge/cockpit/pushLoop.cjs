@@ -1,4 +1,5 @@
 const { buildSharePayload } = require('./sharePayload.cjs');
+const { tokenFetch } = require('../utils/tokenFetch.cjs');
 
 /**
  * Client-instance side of the channel: pushes the allowlist payload to the
@@ -10,7 +11,7 @@ function startSharePushLoop(db, { cockpitUrl, shareToken, intervalMs = 5 * 60 * 
     try {
       const payload = buildSharePayload(db);
       if (payload.metrics.length === 0) return;
-      const res = await fetch(`${cockpitUrl}/api/cockpit/ingest`, {
+      const res = await tokenFetch(`${cockpitUrl}/api/cockpit/ingest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Share-Token': shareToken },
         body: JSON.stringify(payload),
