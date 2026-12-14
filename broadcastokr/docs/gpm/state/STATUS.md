@@ -1,6 +1,6 @@
 # BroadcastOKR — Status
 
-**Updated:** 2026-12-14. **main:** PRs #7–#17 merged on 2026-12-14. **Released:** 0.9.2 (2026-09-04, CI); 0.9.3 not tagged yet.
+**Updated:** 2026-12-14. **main:** PRs #7–#20 merged on 2026-12-14. **Released:** 0.9.3 (2026-12-14, CI, tag on `91c62b8`).
 **Mode:** DELIVERY (`mode.md`). The pickup prompt for the next session is `NEXT-SESSION.md`.
 
 ## In one paragraph
@@ -14,8 +14,8 @@ tiers, release pipeline. In December 2026 the work was upkeep and hardening:
 - a threat model, of which everything that needs no product decision has been fixed;
 - the server-side cascade bug.
 
-All of it was merged on 2026-12-14 (PRs #7–#17, merge commits, CI green on each). Next: a 0.9.3
-release, then a staging host from IT.
+All of it was merged on 2026-12-14 (PRs #7–#20, merge commits, CI green on each) and released as
+**0.9.3**. Next: a staging host from IT.
 
 ## Merged 2026-12-14
 
@@ -37,8 +37,13 @@ Conflicts were resolved by keeping both sides: `users.cjs` (last-owner check bef
 `clients.cjs` (rebind transaction, then the T9 audit lines), `server.cjs` (security headers early, body
 parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `r1-findings.md`.
 
-**Still to do:** Dependabot #1 (TypeScript 6; no code change needed): rebase and merge on green CI. Check that
-Dependabot closed #2, #3 and #5 itself. CLAUDE.md test counts and stack line need a recount.
+**After that, same day:**
+- #18: 0.9.3 CHANGELOG, version bump, CLAUDE.md test counts.
+- #19: TypeScript 6.0.3 (replaced Dependabot #1, which would not rebase). Dependabot #2, #3, #5 closed as superseded.
+- #20: the first `v0.9.3` run failed both image jobs (`npm ci` in `node:22-slim` tried to compile better-sqlite3 13
+  without Python). The Dockerfile now installs with `--ignore-scripts` (better-sqlite3 13 ships `prebuilds/`), and
+  CI's `bridge-runtime` job runs in `node:22-slim` with the same command. The tag was moved to the fixed commit;
+  the failed run had published nothing.
 
 ## Threat model 2026-12-11 (K01 kit): where each finding stands
 
@@ -79,12 +84,11 @@ Dependabot closed #2, #3 and #5 itself. CLAUDE.md test counts and stack line nee
 
 ## Waiting on Yannick (not code)
 
-1. **Tag 0.9.3** (the PRs are merged). `release.yml` builds installers, images and the agent bundle from the tag.
-2. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
+1. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
    The host blocks R2 on staging, A-4 (fresh image SSO journey), the pen test and the cloud E2E.
-3. **Decisions:** T4 (who may sign in) and T6 (agent ↔ KR binding).
-4. **By hand, once:** re-import an `.xlsx` that Excel itself saved (#11). The sandbox could not save from Excel.
-5. **Design partner:** there is still no customer on a client instance.
+2. **Decisions:** T4 (who may sign in) and T6 (agent ↔ KR binding).
+3. **By hand, once:** re-import an `.xlsx` that Excel itself saved (#11). The sandbox could not save from Excel.
+4. **Design partner:** there is still no customer on a client instance.
 
 ## Parked
 
