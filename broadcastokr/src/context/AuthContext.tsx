@@ -5,6 +5,7 @@ import { useStore } from '../store/store';
 import { bridgeFetch, bridgePost } from '../store/bridgeSync';
 import { BUILD_EDITION } from '../editions/entitlements';
 import { BRIDGE_URL } from '../constants/config';
+import { rememberReturnTo } from '../utils/returnTo';
 
 export type AuthStatus = 'loading' | 'unauthenticated' | 'ready';
 
@@ -65,7 +66,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setCurrentUser: IS_CLOUD ? () => {} : setPersonaUser,
     permissions,
     authStatus,
-    signIn: () => { window.location.href = `${BRIDGE_URL}/api/auth/login`; },
+    signIn: () => {
+      // The hash never reaches the server: keep it for after the IdP round trip (#41)
+      rememberReturnTo(window.location.hash);
+      window.location.href = `${BRIDGE_URL}/api/auth/login`;
+    },
     signOut: async () => {
       await bridgePost('/api/auth/logout', {}).catch(() => {});
       setAuthStatus('unauthenticated');
