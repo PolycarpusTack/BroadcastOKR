@@ -2,11 +2,11 @@
 
 Older pickup blocks (2026-09-04 → 2026-12-11) are in git history: `git log -p -- docs/gpm/state/NEXT-SESSION.md`.
 
-## 2026-12-14 — PRs #7–#17 merged; paste this block
+## 2026-12-14 — 0.9.3 released; paste this block
 
 We're continuing BroadcastOKR (app in `broadcastokr/`, repo root one level up). **Talk to Yannick in plain
 Dutch**: short and concrete. Read `docs/gpm/state/STATUS.md` first. It holds:
-- what was merged on 2026-12-14 and how the conflicts were resolved;
+- what was merged and released on 2026-12-14 and how the conflicts were resolved;
 - where every threat-model finding stands;
 - what waits on Yannick;
 - this PC's facts.
@@ -28,13 +28,9 @@ Dutch**: short and concrete. Read `docs/gpm/state/STATUS.md` first. It holds:
   `tsc` or a test complains about a missing package.
 
 **Start here:**
-1. Run `git fetch` and `gh pr list`. PRs #7–#17 are on main (2026-12-14).
-2. Update CLAUDE.md: test counts (bridge 359 pass + 2 skipped on Windows), and the stack line for
-   Electron 45 / better-sqlite3 13 / the Excel libraries.
-3. Rebase Dependabot #1 (TypeScript 6), merge on green CI if Yannick agrees. Check that Dependabot closed #2, #3
-   and #5 itself.
-4. Offer release **0.9.3**: CHANGELOG entry, version bump in both `package.json` files, tag `v0.9.3`;
-   `release.yml` does the rest.
+1. Run `git fetch` and `gh pr list`. Main holds PRs #7–#20; 0.9.3 is released (2026-12-14). No PRs were open.
+2. Ask whether the IT request (staging host) went out, and whether T4/T6 are decided.
+3. Otherwise offer the next work below.
 
 **Next work if Yannick decides:**
 - **T4 (who may sign in).** Recommended: a domain allowlist in the instance env (e.g. `BRIDGE_OIDC_ALLOWED_DOMAINS`),
