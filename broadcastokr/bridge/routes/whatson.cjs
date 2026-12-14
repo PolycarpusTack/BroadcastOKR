@@ -1,7 +1,7 @@
 const { createRouter } = require('../utils/router.cjs');
 const {
   oracledb, pg, assertSelectOnly, buildBinds, scalarResult, SCALAR_MESSAGES,
-  getTablesQuery, getColumnsQuery, wrapPreviewQuery, getTestQuery,
+  getTablesQuery, getColumnsQuery, wrapPreviewQuery, getTestQuery, oracleLibDir,
 } = require('../whatson/core.cjs');
 const { getKpiTemplates } = require('../whatson/templates.cjs');
 const { applySyncedValue } = require('../liveSync.cjs');
@@ -21,8 +21,31 @@ function resolveTestConnection(body, config) {
   const masked = conn.password === undefined || conn.password === '' || conn.password === MASKED;
   if (!masked || !conn.id) return conn;
   const stored = (config.connections || []).find((c) => c.id === conn.id);
-  return stored ? { ...conn, password: stored.password } : conn;
+  if (!stored) return conn;
+  // The stored secret only goes back to the server it was saved for: with a
+  // changed host the caller would otherwise receive it (PostgreSQL hands the
+  // password to whichever server asks — threat model 2026-12-11, T2)
+  if (holdsSecret(stored) && !sameTarget(conn, stored)) return { ...conn, password: undefined, secretWithheld: true };
+  return { ...conn, password: stored.password };
 }
+
+const norm = (v) => (v == null ? '' : String(v).trim());
+/** Same database account on the same server: what a stored password was given for. */
+function sameTarget(a, b) {
+  return norm(a.type || 'oracle') === norm(b.type || 'oracle')
+    && norm(a.host).toLowerCase() === norm(b.host).toLowerCase()
+    && norm(a.port) === norm(b.port)
+    && norm(a.service) === norm(b.service)
+    && norm(a.user) === norm(b.user);
+}
+
+/** A stored value that is a real secret (a masked save of a new connection stores the mask itself). */
+const holdsSecret = (stored) => Boolean(stored && stored.password && stored.password !== MASKED);
+
+const PASSWORD_REQUIRED = {
+  error: 'password_required',
+  detail: 'The server, port, database or account changed: enter the password again. A saved password is only reused for the server it was saved for.',
+};
 
 /**
  * One readable line for a failed connection test. The route is owner-only and
@@ -111,6 +134,11 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
       if (cipher.unprotected && arrivingSecret) {
         return res.status(503).json(CREDENTIALS_UNPROTECTED);
       }
+      const keepsSecretElsewhere = incoming.connections.some((c) => {
+        const stored = c.password === MASKED && config.connections.find((x) => x.id === c.id);
+        return holdsSecret(stored) && !sameTarget(c, stored);
+      });
+      if (keepsSecretElsewhere) return res.status(400).json(PASSWORD_REQUIRED);
       incoming.connections = incoming.connections.map((c) => ({
         ...c,
         password: c.password === MASKED
@@ -140,7 +168,9 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
 
   // Test connection (supports both Oracle and PostgreSQL)
   router.post('/test-connection', async (req, res) => {
-    const { type, host, port, service, user, password, clientDir } = resolveTestConnection(req.body, loadConfig());
+    const resolved = resolveTestConnection(req.body, loadConfig());
+    if (resolved.secretWithheld) return res.json({ ok: false, message: PASSWORD_REQUIRED.detail });
+    const { type, host, port, service, user, password, clientDir } = resolved;
     const dbType = type || 'oracle';
     // The form sends a plaintext password; a stored connection re-tested from
     // the client sends back what it holds. `decrypt` passes plaintext through
@@ -160,7 +190,7 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
         }
       } else {
         if (!oracledb) return res.json({ ok: false, message: 'oracledb driver not installed. Run: npm install oracledb' });
-        try { oracledb.initOracleClient({ libDir: clientDir || undefined }); } catch {}
+        try { oracledb.initOracleClient({ libDir: oracleLibDir({ clientDir }, { connectionClientDir: !cloud }) }); } catch { /* already initialised */ }
         const conn = await oracledb.getConnection({
           user, password: decryptedPassword,
           connectString: `${host}:${port}/${service}`,
@@ -190,8 +220,12 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     if (!conn.id) conn.id = `conn_${Date.now()}`;
     const idx = (config.connections || []).findIndex(c => c.id === conn.id);
     if (idx >= 0) {
-      // Preserve password if masked
-      conn.password = conn.password === MASKED ? config.connections[idx].password : encrypt(conn.password);
+      // Preserve password if masked — for the same server and account only
+      const stored = config.connections[idx];
+      if (conn.password === MASKED && holdsSecret(stored) && !sameTarget(conn, stored)) {
+        return res.status(400).json(PASSWORD_REQUIRED);
+      }
+      conn.password = conn.password === MASKED ? stored.password : encrypt(conn.password);
       config.connections[idx] = conn;
     } else {
       conn.password = encrypt(conn.password);
@@ -348,6 +382,13 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     const kpi = req.body;
     if (!kpi.id) kpi.id = `kpi_${Date.now()}`;
     const idx = (config.kpiDefinitions || []).findIndex(k => k.id === kpi.id);
+    const previous = idx >= 0 ? config.kpiDefinitions[idx] : null;
+    // A Dashboard KPI is SQL every poll runs (T9)
+    forgetKpiPoll();
+    if (!previous) auditSql(req, `Added Dashboard KPI '${kpi.name || kpi.id}'`);
+    else if (previous.sql !== kpi.sql || previous.connectionId !== kpi.connectionId) {
+      auditSql(req, `Changed the query of Dashboard KPI '${kpi.name || kpi.id}'`);
+    }
     if (idx >= 0) {
       config.kpiDefinitions[idx] = kpi;
     } else {
@@ -361,6 +402,8 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     const config = loadConfig();
     config.kpiDefinitions = (config.kpiDefinitions || []).filter(k => k.id !== req.params.id);
     saveConfig(config);
+    auditSql(req, `Deleted Dashboard KPI '${req.params.id}'`);
+    forgetKpiPoll();
     res.json({ ok: true });
   });
 
@@ -394,7 +437,31 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
   });
 
   // Get all live KPI values (poll all)
+  // One poll pass serves every session (T8, 2026-12-11): concurrent requests
+  // share the pass in flight, and a pass younger than KPI_POLL_MIN_MS is
+  // answered from memory. Every signed-in browser used to run every KPI
+  // against WHATS'ON (up to 15 s each) and append its own history points.
+  const KPI_POLL_MIN_MS = Number(process.env.BRIDGE_KPI_POLL_MIN_MS) || 30_000;
+  let pollCache = null;
+  let pollInFlight = null;
+  const forgetKpiPoll = () => { pollCache = null; };
+
   router.get('/kpi/poll', async (req, res) => {
+    if (pollCache && Date.now() - pollCache.at < KPI_POLL_MIN_MS) return res.json(pollCache.results);
+    if (!pollInFlight) {
+      pollInFlight = runKpiPoll()
+        .then((results) => { pollCache = { at: Date.now(), results }; return results; })
+        .finally(() => { pollInFlight = null; });
+    }
+    try {
+      res.json(await pollInFlight);
+    } catch (err) {
+      console.error('KPI poll failed:', err);
+      res.status(500).json({ error: 'KPI poll failed' });
+    }
+  });
+
+  async function runKpiPoll() {
     const config = loadConfig();
     const history = loadHistory();
     const results = [];
@@ -435,8 +502,8 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
     }
 
     saveHistory(history);
-    res.json(results);
-  });
+    return results;
+  }
 
   /**
    * Is this query exactly the one stored on the KR it names? Non-owners may
@@ -574,4 +641,4 @@ function createWhatsonRouter({ db, mode = 'desktop', core, store, cipher, syncNo
   return router;
 }
 
-module.exports = { createWhatsonRouter, resolveTestConnection, describeConnectionError };
+module.exports = { createWhatsonRouter, resolveTestConnection, describeConnectionError, sameTarget };
