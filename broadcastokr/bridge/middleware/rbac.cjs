@@ -78,6 +78,10 @@ const POLICY = [
   { method: 'POST', path: /^\/api\/sync\/migrate-from-local$/, perm: 'ownerOnly' },
   { method: 'POST', path: /^\/api\/sync\/import$/, perm: 'ownerOnly' },
   // Cockpit tenant registry and the operator channel — the cockpit's owners only
+  // Reads too: they name every tenant's database host/user, agents and usage (T5, 2026-12-11).
+  // /api/cockpit/metrics stays readable — it is the fleet board every role sees.
+  { method: 'GET', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
+  { method: 'GET', path: /^\/api\/cockpit\/usage$/, perm: 'ownerOnly' },
   { method: 'POST', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
   { method: 'PUT', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
   { method: 'DELETE', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },

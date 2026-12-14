@@ -134,6 +134,36 @@ describe('connector agent', () => {
     assert.deepEqual(res.unknown, ['kr-ghost']);
   });
 
+  it('refuses a timestamp that is not a date or lies in the future; stores it normalised (T6)', async () => {
+    const push = (timestamp) => fetch(`${BASE}/api/agent/ingest`, json('POST', {
+      results: [{ krId: 'kr1', value: 5, timestamp }],
+    }, { 'X-Agent-Token': agentToken }));
+    for (const bad of ['not a date', '9999-01-01T00:00:00Z', new Date(Date.now() + 60 * 60 * 1000).toISOString()]) {
+      assert.equal((await push(bad)).status, 400, `must reject ${bad}`);
+    }
+    const goal = await (await fetch(`${BASE}/api/goals/g1`)).json();
+    assert.notEqual(goal.keyResults[0].current, 5, 'a refused batch writes nothing');
+    const res = await push('2026-12-01 08:00:00Z');
+    assert.equal(res.status, 200);
+    const after = await (await fetch(`${BASE}/api/goals/g1`)).json();
+    assert.equal(after.keyResults[0].lastSyncAt, '2026-12-01T08:00:00.000Z');
+  });
+
+  it('leaves a KR of an archived goal alone and says so (T6)', async () => {
+    const created = await fetch(`${BASE}/api/goals`, json('POST', {
+      id: 'g-closed', title: 'Closed', status: 'behind', progress: 0, owner: 1, channel: 0, period: 'Q1', archived: true,
+      keyResults: [{ id: 'kr-closed', title: 'KR', start: 0, target: 100, current: 10, progress: 0.1, status: 'behind' }],
+    }));
+    assert.equal(created.status, 201, await created.text());
+    const res = await (await fetch(`${BASE}/api/agent/ingest`, json('POST', {
+      results: [{ krId: 'kr-closed', value: 99, timestamp: new Date().toISOString() }],
+    }, { 'X-Agent-Token': agentToken }))).json();
+    assert.equal(res.applied, 0);
+    assert.deepEqual(res.archived, ['kr-closed']);
+    const goal = await (await fetch(`${BASE}/api/goals/g-closed`)).json();
+    assert.equal(goal.keyResults[0].current, 10);
+  });
+
   it('encrypt-password reads stdin and writes a value run can decrypt with the enrolment key', () => {
     const out = execFileSync(process.execPath, [AGENT, 'encrypt-password', '--dir', agentDir], {
       input: 's3cret-pw\n', env: { ...process.env, AGENT_DATA_KEY: '' },
