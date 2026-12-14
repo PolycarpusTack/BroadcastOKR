@@ -158,6 +158,26 @@ user; `name` (falling back to `email`) becomes the display name; `email` is stor
 `preferred_username` is not used. Verified against Keycloak 26 on 2026-09-03 with no
 mapping changes; Entra is the R1b spot-check.
 
+**Who may sign in** (threat model T4): `BRIDGE_OIDC_ALLOWED_DOMAINS` takes a
+comma-separated list of e-mail domains, matched exactly and without case:
+`vrt.be` admits `ann@vrt.be`, not `ann@news.vrt.be` (list a subdomain to admit
+it). Set it on every client instance before the first sign-in: without it, any
+account the IdP accepts becomes a member, and the very first one becomes owner.
+When it is unset the bridge warns at startup; a malformed entry stops the bridge.
+The check (`bridge/signInPolicy.cjs`) runs on every sign-in, returning users
+included, and refuses:
+- an address outside the list (`domain_not_allowed`);
+- a token without an e-mail (`no_email`);
+- an e-mail the IdP marks `email_verified: false` (`email_unverified`).
+
+A refused person gets no user row and no session. They land on the sign-in page
+with a one-line reason, and the activity log records `Refused sign-in for
+'<address>': <reason>` as `system`. Narrowing the list takes effect at the
+restart that applies it: sessions of users outside it end at startup. The domain is
+only as good as the IdP's e-mail claim. An IdP that lets users set their own
+address without verifying it, and that does not send `email_verified`, defeats the
+check. Keycloak realms used for BrOKR keep "verify e-mail" on.
+
 **Roles:** the first SSO sign-in on an instance becomes `owner`; everyone after is
 `member` until an owner promotes them (`PUT /api/users/:id`, audited). Sessions are
 an httpOnly cookie, 8 h sliding / 7 d absolute; `POST /api/auth/logout` ends one

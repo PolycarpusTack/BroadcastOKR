@@ -60,6 +60,7 @@ function startMockIdp({ clientId }) {
         const payload = b64url(JSON.stringify({
           iss: issuer, aud: clientId, sub: claims.sub,
           name: claims.name, email: claims.email,
+          ...(claims.email_verified === undefined ? {} : { email_verified: claims.email_verified }),
           iat: now, exp: now + 300,
         }));
         const signature = crypto.sign('sha256', Buffer.from(`${header}.${payload}`), privateKey);

@@ -4,6 +4,7 @@ const { SESSION_COOKIE, createSession, getSession, deleteSession, upsertSsoUser 
 const { ROLE_PERMS } = require('../permissions.cjs');
 const { MODE } = require('../editions.cjs');
 const { audit } = require('../audit.cjs');
+const { checkSignIn } = require('../signInPolicy.cjs');
 
 const FLOW_COOKIE = 'brokr_auth_flow';
 
@@ -76,6 +77,15 @@ function createAuthRouter(db, oidcEnv) {
       });
 
       const claims = tokens.claims();
+      // T4: outside the instance's domains → no user row, no session. The page
+      // shows why; the log names the address so an owner can tell what happened.
+      const policy = checkSignIn(oidcEnv.allowedDomains || [], claims);
+      if (!policy.ok) {
+        const who = String(claims.email || claims.sub || '?').replace(/[\u0000-\u001f\u007f‪-‮⁦-⁩]/g, '').slice(0, 200);
+        audit(db, { system: true }, `Refused sign-in for '${who}': ${policy.reason}`);
+        res.setHeader('Set-Cookie', clearCookie(FLOW_COOKIE));
+        return res.redirect(`/?signin=${policy.reason}`);
+      }
       const user = upsertSsoUser(db, {
         issuer: claims.iss,
         sub: claims.sub,

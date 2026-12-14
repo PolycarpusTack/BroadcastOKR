@@ -33,10 +33,11 @@ const baseUrl = arg('base-url', 'https://CHANGE-ME.example');
 const color = arg('color', '#3805E3');
 const tier = arg('tier', 'pro');
 const capOf = (name) => { const v = arg(name); return v === undefined ? '' : String(Number(v) || ''); };
+const allowedDomains = arg('allowed-domains', '');
 const caps = { channels: capOf('cap-channels'), seats: capOf('cap-seats'), agents: capOf('cap-agents') };
 
 if (!dir || !name || !['client', 'cockpit'].includes(mode) || !['starter', 'pro', 'enterprise'].includes(tier)) {
-  console.error('usage: provision-instance.mjs --dir <path> --name <client name> --mode client|cockpit [--tier starter|pro|enterprise] [--cap-channels N] [--cap-seats N] [--cap-agents N] [--base-url URL] [--oidc-*]');
+  console.error('usage: provision-instance.mjs --dir <path> --name <client name> --mode client|cockpit [--tier starter|pro|enterprise] [--cap-channels N] [--cap-seats N] [--cap-agents N] [--base-url URL] [--allowed-domains a.com,b.com] [--oidc-*]');
   process.exit(2);
 }
 
@@ -95,6 +96,10 @@ BRIDGE_OPERATOR_TOKEN=${crypto.randomBytes(32).toString('hex')}
 BRIDGE_OIDC_ISSUER=${arg('oidc-issuer', 'https://CHANGE-ME.example/oidc')}
 BRIDGE_OIDC_CLIENT_ID=${arg('oidc-client-id', 'CHANGE-ME')}
 BRIDGE_OIDC_CLIENT_SECRET=${arg('oidc-client-secret', 'CHANGE-ME')}
+# Who may sign in (T4): e-mail domains, comma-separated, exact match. Fill this in
+# before the first sign-in: blank admits any account the IdP accepts, and the
+# first one becomes owner.
+BRIDGE_OIDC_ALLOWED_DOMAINS=${allowedDomains}
 `;
 writeFileSync(join(instanceDir, '.env'), env, { mode: 0o600 });
 
@@ -102,7 +107,7 @@ console.log(`Provisioned ${mode} instance for "${name}"
   dir:        ${instanceDir}
   database:   ${dbPath} (migrated, client '${clientId}' seeded)
   env:        ${join(instanceDir, '.env')} (0600)
-  next steps: fill in the OIDC values, build with VITE_EDITION=${mode === 'client' ? 'client' : 'internal'},
+  next steps: fill in the OIDC values${allowedDomains ? '' : ' and BRIDGE_OIDC_ALLOWED_DOMAINS'}, build with VITE_EDITION=${mode === 'client' ? 'client' : 'internal'},
               start the bridge with this env — the first SSO sign-in becomes owner.${mode === 'client' ? `
               On the cockpit: Clients → this client → Tenant instance: enter ${baseUrl}
               and the BRIDGE_OPERATOR_TOKEN from the .env, then bind its connection there.` : ''}`);

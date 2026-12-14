@@ -52,7 +52,7 @@ parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `
 | T1 | SQL envelope: Postgres nested comments + simple-protocol multi-statement | fixed, #12 |
 | T2 | Stored DB password reused for a changed host (test-connection / save) | fixed, #12 |
 | T3 | Manager could delete an owner; last owner deletable | fixed, #12 |
-| T4 | Any account the IdP accepts becomes a member | **open: needs a decision** (domain allowlist, IdP group or invite) |
+| T4 | Any account the IdP accepts becomes a member | fixed on `feat/t4-domain-allowlist`: `BRIDGE_OIDC_ALLOWED_DOMAINS` (decided 2026-12-14) |
 | T5 | Cockpit reads (tenant hosts, agents, usage) open to every role | fixed, #15 |
 | T6 | Agent ingest: free-form timestamp, archived goals | fixed, #15. **Open:** binding KRs to one agent server-side (migration + UI) |
 | T7 | Rate limit bypass with invented cookies; bodies parsed before the limiter | fixed, #15 |
@@ -86,7 +86,8 @@ parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `
 
 1. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
    The host blocks R2 on staging, A-4 (fresh image SSO journey), the pen test and the cloud E2E.
-2. **Decisions:** T4 (who may sign in) and T6 (agent ↔ KR binding).
+2. **Decision:** T6 (agent ↔ KR binding). T4 was decided on 2026-12-14: a domain allowlist. Each client instance's
+   `.env` needs `BRIDGE_OIDC_ALLOWED_DOMAINS` before its first sign-in.
 3. **By hand, once:** re-import an `.xlsx` that Excel itself saved (#11). The sandbox could not save from Excel.
 4. **Design partner:** there is still no customer on a client instance.
 
