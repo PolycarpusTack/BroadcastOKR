@@ -64,6 +64,11 @@ function createUsersRouter(db) {
   router.delete('/:id', (req, res) => {
     const id = parseNumericId(req.params.id);
     if (id === null) return res.status(400).json({ error: 'invalid_user_id' });
+    // An instance without an owner cannot be administered any more
+    const target = db.prepare('SELECT role FROM users WHERE id = ?').get(id);
+    if (target?.role === 'owner' && db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'owner'").get().n <= 1) {
+      return res.status(409).json({ error: 'last_owner', detail: 'This is the only owner. Make someone else owner first.' });
+    }
     // Goals and tasks need an owner: they move to `reassignTo` in the same
     // transaction (they used to move only in the client store, and the FK
     // then refused the delete)

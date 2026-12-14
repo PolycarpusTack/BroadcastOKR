@@ -235,7 +235,9 @@ function createWhatsonCore({ decryptPassword, drivers = {} }) {
     let failed = null;
     try {
       await client.query('BEGIN READ ONLY');
-      const result = await client.query(text, values);
+      // Extended protocol even without binds: the simple protocol runs every
+      // statement in the text, and a COMMIT inside it would end READ ONLY
+      const result = await client.query({ text, values, queryMode: 'extended' });
       await client.query('ROLLBACK');
       await client.query('SELECT pg_advisory_unlock_all()');
       return normalizePgRows(result.rows);
