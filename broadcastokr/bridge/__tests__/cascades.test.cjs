@@ -30,6 +30,10 @@ describe('server-side cascades', () => {
     for (const [id, name] of [[1, 'Ann'], [2, 'Bert'], [3, 'Cas']]) {
       db.prepare('INSERT INTO users (id, name, role, av, color, dept, title) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, name, 'owner', name[0], '#000', '', '');
     }
+    // Clients bind only to a connection that exists (400 unknown_connection)
+    for (const id of ['conn-old', 'conn-new']) {
+      db.prepare("INSERT INTO connections (id, name, type, host) VALUES (?, 'PSI', 'oracle', 'db')").run(id);
+    }
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { if (actingRole) req.user = { role: actingRole }; next(); });
