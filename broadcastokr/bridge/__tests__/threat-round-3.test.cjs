@@ -103,6 +103,10 @@ describe('T9: query and binding changes are audited', () => {
     db = createDB(':memory:');
     runMigrations(db, path.join(__dirname, '..', 'migrations'));
     db.prepare("INSERT INTO users (id, name, role, av, color, dept, title) VALUES (1, 'Ann', 'manager', 'A', '#000', '', '')").run();
+    // Clients bind only to a connection that exists (400 unknown_connection)
+    for (const id of ['c1', 'c2']) {
+      db.prepare("INSERT INTO connections (id, name, type, host) VALUES (?, 'PSI', 'oracle', 'db')").run(id);
+    }
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { req.user = { id: 1, role: 'manager' }; next(); });

@@ -6,11 +6,22 @@ const { isFleetAllowed, hasEntitlement, TIER } = require('./editions.cjs');
 const { capViolation } = require('./entitlements.cjs');
 const { sha256Hex } = require('./utils/crypto.cjs');
 const { audit } = require('./audit.cjs');
+const { connectionProblem } = require('./routes/clients.cjs');
 
 const SLICES = ['clients', 'goalTemplates', 'goals', 'tasks', 'kpis'];
 const text = (v) => typeof v === 'string' && !!v.trim();
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const json = (v) => v == null ? null : JSON.stringify(v);
+
+/**
+ * Imported history carries its own actor names, which nobody can verify: they
+ * are the importing owner's claim (the import itself is audited under the
+ * owner's name). Keep them to a plain display name — bounded, no control
+ * characters and no bidi overrides, which could make a name render as another.
+ */
+const ACTOR_MAX = 120;
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+const plainName = (v) => text(v) && v.trim().length <= ACTOR_MAX && !UNSAFE_TEXT.test(v);
 
 class ImportError extends Error {
   constructor(detail, status = 400, error = 'invalid_import') {
@@ -41,7 +52,7 @@ function validateRows(data) {
           requireValid(kr.history === undefined || Array.isArray(kr.history), `${kr.id}: history must be an array`);
           for (const h of kr.history || []) {
             requireValid(h && text(h.timestamp) && Number.isFinite(Date.parse(h.timestamp)) && finite(h.value)
-              && text(h.actor) && ['check-in', 'sync'].includes(h.source)
+              && plainName(h.actor) && ['check-in', 'sync'].includes(h.source)
               && (h.note == null || typeof h.note === 'string')
               && (h.confidence == null || typeof h.confidence === 'string'), `${kr.id}: invalid history entry`);
           }
@@ -89,6 +100,10 @@ function validateReferences(db, data, mode) {
         requireValid(!row.templateId || templates.has(row.templateId), `${row.id}: unknown goal template`);
       } else requireValid(!row.goalId || goals.has(row.goalId), `${row.id}: unknown goal reference`);
     }
+  }
+  for (const c of data.clients || []) {
+    const problem = connectionProblem(db, c.id, c.connectionId);
+    requireValid(!problem, `${c.id}: ${problem}`);
   }
   // A replace must not leave retained goals/tasks pointing to removed clients.
   if (mode === 'replace' && data.clients) {
@@ -138,7 +153,7 @@ function writeRows(db, data) {
       db.prepare('DELETE FROM kr_history WHERE kr_id=?').run(kr.id);
       const history = db.prepare('INSERT INTO kr_history (kr_id,timestamp,value,confidence,note,actor,source) VALUES (?,?,?,?,?,?,?)');
       const newest = [...(kr.history || [])].sort((a,b) => Date.parse(a.timestamp) - Date.parse(b.timestamp)).slice(-100);
-      for (const h of newest) history.run(kr.id,h.timestamp,h.value,h.confidence || null,h.note || null,h.actor,h.source);
+      for (const h of newest) history.run(kr.id,h.timestamp,h.value,h.confidence || null,h.note || null,h.actor.trim(),h.source);
     }
   }
   for (const t of data.tasks || []) {
