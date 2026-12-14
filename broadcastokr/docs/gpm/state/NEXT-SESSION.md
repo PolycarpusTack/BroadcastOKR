@@ -29,12 +29,10 @@ Dutch**: short and concrete. Read `docs/gpm/state/STATUS.md` first. It holds:
 
 **Start here:**
 1. Run `git fetch` and `gh pr list`. Main holds PRs #7–#20; 0.9.3 is released (2026-12-14). No PRs were open.
-2. Ask whether the IT request (staging host) went out, and whether T4/T6 are decided.
+2. Ask whether the IT request (staging host) went out, and whether T6 is decided (T4 is: domain allowlist).
 3. Otherwise offer the next work below.
 
 **Next work if Yannick decides:**
-- **T4 (who may sign in).** Recommended: a domain allowlist in the instance env (e.g. `BRIDGE_OIDC_ALLOWED_DOMAINS`),
-  checked in `routes/auth.cjs` before `upsertSsoUser`. The alternatives are an IdP group claim or invite-only.
 - **T6 remainder.** Record which agent first fed a KR and refuse others. This needs a migration, plus a UI to
   rebind a KR to another agent.
 

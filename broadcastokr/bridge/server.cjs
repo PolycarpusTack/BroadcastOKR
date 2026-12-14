@@ -58,6 +58,19 @@ if (MODE === 'desktop') {
   console.warn('  WARNING: BRIDGE_INSECURE_NO_AUTH=1 — cloud mode WITHOUT authentication. Tests/dev only.');
 }
 
+// Who may sign in (T4): e-mail domains from the instance env; a malformed list
+// stops the bridge rather than running on a policy it misread
+const { parseAllowedDomains, endSessionsOutsidePolicy } = require('./signInPolicy.cjs');
+try {
+  OIDC_ENV.allowedDomains = parseAllowedDomains(process.env.BRIDGE_OIDC_ALLOWED_DOMAINS);
+} catch (err) {
+  console.error(`  FATAL: ${err.message}`);
+  process.exit(1);
+}
+if (MODE !== 'desktop' && OIDC_CONFIGURED && !OIDC_ENV.allowedDomains.length) {
+  console.warn('  WARNING: BRIDGE_OIDC_ALLOWED_DOMAINS not set — any account the identity provider accepts can sign in.');
+}
+
 // ── Tenant data plane (SQLite) ──
 
 const { createDB } = require('./db/connection.cjs');
@@ -67,6 +80,10 @@ const DB_PATH = process.env.BRIDGE_DB_PATH || path.join(__dirname, 'broadcastokr
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 const db = createDB(DB_PATH);
 runMigrations(db, MIGRATIONS_DIR);
+if (OIDC_ENV.allowedDomains.length) {
+  const ended = endSessionsOutsidePolicy(db, OIDC_ENV.allowedDomains);
+  console.log(`  Sign-in limited to: ${OIDC_ENV.allowedDomains.join(', ')}${ended ? ` (ended ${ended} session(s) outside it)` : ''}`);
+}
 
 // Rate limiting, protocol floor, auth, and request logging must run BEFORE any
 // routes so they actually guard and capture every endpoint.

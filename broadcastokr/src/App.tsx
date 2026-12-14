@@ -23,6 +23,7 @@ import { useAuth } from './context/AuthContext';
 import { useTheme } from './context/ThemeContext';
 import { useToast } from './context/ToastContext';
 import { checkForNewerRelease, type LatestRelease } from './utils/updates';
+import { signInRefusalMessage } from './utils/signInRefusal';
 import { useStore } from './store/store';
 import { COLOR_DANGER, COLOR_WARNING, PRIMARY_COLOR, FONT_MONO } from './constants/config';
 import { performInitialSync, fetchChanges, fetchState, bridgeFetch } from './store/bridgeSync';
@@ -233,6 +234,9 @@ export default function App() {
     return () => { cancelled = true; };
   }, [connected, toast]);
 
+  // A refused SSO sign-in comes back as /?signin=<reason> (T4)
+  const signInRefusal = useMemo(() => signInRefusalMessage(window.location.search), []);
+
   // Cloud editions gate on the server session; desktop is always 'ready'
   if (authStatus !== 'ready') {
     return (
@@ -250,6 +254,11 @@ export default function App() {
             <div role="status" style={{ color: theme.textMuted, fontSize: 14 }}>Checking your session…</div>
           ) : (
             <>
+              {signInRefusal && (
+                <p role="alert" data-testid="signin-refusal" style={{ color: COLOR_DANGER, fontSize: 13, margin: '0 0 16px' }}>
+                  {signInRefusal}
+                </p>
+              )}
               <p style={{ color: theme.textMuted, fontSize: 14, margin: '0 0 20px' }}>
                 Sign in with your organisation account to continue.
               </p>
