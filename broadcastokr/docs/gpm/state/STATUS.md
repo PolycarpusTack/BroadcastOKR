@@ -1,6 +1,6 @@
 # BroadcastOKR — Status
 
-**Updated:** 2026-12-11. **main:** `c8c18d1` (PR #6, 2026-11-26). **Released:** 0.9.2 (2026-09-04, CI).
+**Updated:** 2026-12-14. **main:** PRs #7–#17 merged on 2026-12-14. **Released:** 0.9.2 (2026-09-04, CI); 0.9.3 not tagged yet.
 **Mode:** DELIVERY (`mode.md`). The pickup prompt for the next session is `NEXT-SESSION.md`.
 
 ## In one paragraph
@@ -14,43 +14,31 @@ tiers, release pipeline. In December 2026 the work was upkeep and hardening:
 - a threat model, of which everything that needs no product decision has been fixed;
 - the server-side cascade bug.
 
-All of it waits in **eleven open PRs**. Nothing has been merged since 2026-11-26. The bottleneck is
-merging, then a 0.9.3 release, then a staging host from IT.
+All of it was merged on 2026-12-14 (PRs #7–#17, merge commits, CI green on each). Next: a 0.9.3
+release, then a staging host from IT.
 
-## Open pull requests (2026-12-11), all with green CI
+## Merged 2026-12-14
 
-| PR | Branch | What | Depends on |
-|---|---|---|---|
-| #7 | `deps/playwright-electron` | Electron 45, better-sqlite3 13 (N-API), Playwright 1.66, finding #45 (Windows ACL) | — |
-| #8 | `feat/safestorage-async` | async `safeStorage`; test ports from the OS (`freePort`) | #7 |
-| #11 | `deps/replace-exceljs` | exceljs → read/write-excel-file (exact pins); chunk 958 → 145 kB, audit 17 → 12 | #8 |
-| #9 | `fix/deep-link-after-sso` | finding #41: deep link survives SSO sign-in | — |
-| #10 | `fix/import-hardening` | clients bind only to existing connections; history actor validated | — |
-| #12 | `fix/security-envelope` | **T1** nested comments / multi-statement in Postgres (exploit reproduced), **T2** stored password sent to a new host, **T3** manager deletes owner / last owner | — |
-| #13 | `fix/server-side-cascades` | deleting users/templates/clients and rebinding a client's connection cascade on the bridge | — |
-| #14 | `fix/agent-bundle-lockfile` | agent bundle ships `npm-shrinkwrap.json`; sites install with `npm ci` | — |
-| #15 | `fix/security-round-2` | **T5** cockpit reads owner-only, **T6** agent timestamp/archived goals, **T7** rate limit keyed on live sessions | — |
-| #16 | `fix/security-round-3` | **T8** KPI poll coalesced, **T9** SQL/binding audit, **T10** tokens https-only without redirects, **T11** CSP/HSTS, **T12** Oracle lib path desktop-only | — |
-| #17 | `docs/status-and-cleanup` | this status, the pickup prompt, doc cleanup | — |
-
-**Merge order:**
-1. #12, #13, #15, #16 (security and correctness).
-2. #7 → #8 → #11.
-3. #9, #10, #14, #17 at any time.
-4. Then Dependabot #1 (TypeScript 6; it needs no code change). Check that Dependabot closed #2, #3 and #5 itself after #7.
-
-**Expected conflicts** (small; keep both sides):
-
-| File | Between |
+| PR | What |
 |---|---|
-| `bridge/routes/users.cjs` | #12 / #13 |
-| `bridge/routes/clients.cjs` | #10 / #13 / #16 |
-| `bridge/middleware/rbac.cjs` | #12 / #15 |
-| `bridge/server.cjs` | #15 / #16 |
-| `scripts/build-agent-bundle.mjs` | #14 / #16 |
-| `docs/saas/readiness/r1-findings.md` | #7 / #12 |
+| #12 | **T1** nested comments / multi-statement in Postgres, **T2** stored password sent to a new host, **T3** manager deletes owner / last owner |
+| #13 | deleting users/templates/clients and rebinding a client's connection cascade on the bridge |
+| #15 | **T5** cockpit reads owner-only, **T6** agent timestamp/archived goals, **T7** rate limit keyed on live sessions |
+| #16 | **T8** KPI poll coalesced, **T9** SQL/binding audit, **T10** tokens https-only without redirects, **T11** CSP/HSTS, **T12** Oracle lib path desktop-only |
+| #7 | Electron 45, better-sqlite3 13 (N-API), Playwright 1.66, finding #45 (Windows ACL) |
+| #8 | async `safeStorage`; test ports from the OS (`freePort`) |
+| #11 | exceljs → read/write-excel-file (exact pins); chunk 958 → 145 kB, audit 17 → 12 |
+| #9 | finding #41: deep link survives SSO sign-in |
+| #14 | agent bundle ships `npm-shrinkwrap.json`; sites install with `npm ci` |
+| #10 | clients bind only to existing connections; history actor validated. Its merge also seeds the connections the cascade and T9 tests bind to |
+| #17 | this status, the pickup prompt, doc cleanup |
 
-CLAUDE.md test counts need a recount after the chain.
+Conflicts were resolved by keeping both sides: `users.cjs` (last-owner check before work reassignment),
+`clients.cjs` (rebind transaction, then the T9 audit lines), `server.cjs` (security headers early, body
+parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `r1-findings.md`.
+
+**Still to do:** Dependabot #1 (TypeScript 6; no code change needed): rebase and merge on green CI. Check that
+Dependabot closed #2, #3 and #5 itself. CLAUDE.md test counts and stack line need a recount.
 
 ## Threat model 2026-12-11 (K01 kit): where each finding stands
 
@@ -91,7 +79,7 @@ CLAUDE.md test counts need a recount after the chain.
 
 ## Waiting on Yannick (not code)
 
-1. **Merge** the PRs above, then tag **0.9.3**. `release.yml` builds installers, images and the agent bundle from the tag.
+1. **Tag 0.9.3** (the PRs are merged). `release.yml` builds installers, images and the agent bundle from the tag.
 2. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
    The host blocks R2 on staging, A-4 (fresh image SSO journey), the pen test and the cloud E2E.
 3. **Decisions:** T4 (who may sign in) and T6 (agent ↔ KR binding).
@@ -115,7 +103,7 @@ CLAUDE.md test counts need a recount after the chain.
   `npx electron .` separately.
 - **Corporate TLS proxy:** prefix Node downloads with `NODE_OPTIONS=--use-system-ca`. Never disable TLS checks.
 - **Untracked on purpose:** `../whats-on-semantic-query-workbench/` and its zip. Never commit them.
-- **Bridge suite on Windows:** on main, without #7/#8, expect two noise failures: the agent ACL case, and EBUSY on a `.db` cleanup.
+- **Bridge suite on Windows:** expect 2 skipped (POSIX-only cases); the agent ACL noise is gone since #7. EBUSY on a `.db` cleanup can still flake.
 - **After a reboot:** the local rig (Keycloak, cockpit `:3100`, tenant0 `:3101`) only starts by itself if the logon
   task exists. To bring it up, run `pwsh -NoProfile -File scripts/local-rig/start-rig.ps1` in the background; it
   keeps the shell open. Oracle `LOCAL` needs `Start-Service OracleOraDB19Home1TNSListener, OracleServiceLOCAL`.
