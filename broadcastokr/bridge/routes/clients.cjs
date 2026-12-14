@@ -3,6 +3,7 @@ const { isFleetAllowed } = require('../editions.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
 const { detachClient, rebindClientConnection } = require('../cascades.cjs');
 const { capViolation } = require('../entitlements.cjs');
+const { audit } = require('../audit.cjs');
 
 /** Channels licensed across the instance's clients, after this client's write. */
 function channelsAfter(db, id, channels) {
@@ -54,7 +55,7 @@ function createClientsRouter(db) {
     const c = req.body;
     const overCap = capViolation('channels', channelsAfter(db, req.params.id, c.channels));
     if (overCap) return res.status(403).json(overCap);
-    const before = db.prepare('SELECT connection_id FROM clients WHERE id = ?').get(req.params.id);
+    const before = db.prepare('SELECT name, connection_id, sql_overrides FROM clients WHERE id = ?').get(req.params.id);
     const nextConnectionId = c.connectionId || '';
     db.transaction(() => {
       db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
@@ -70,6 +71,14 @@ function createClientsRouter(db) {
         rebindClientConnection(db, req.params.id, before.connection_id, nextConnectionId);
       }
     })();
+    // Which database a client's KRs read, and the SQL it substitutes (T9)
+    if (before) {
+      const nextOverrides = c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null;
+      if (before.connection_id !== nextConnectionId) {
+        audit(db, req, `Bound client '${c.name || before.name}' to connection '${c.connectionId || '(none)'}' (was '${before.connection_id || '(none)'}')`);
+      }
+      if (before.sql_overrides !== nextOverrides) audit(db, req, `Changed the SQL overrides of client '${c.name || before.name}'`);
+    }
     res.json({ ok: true });
   });
 

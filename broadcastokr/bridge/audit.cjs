@@ -23,4 +23,25 @@ function audit(db, req, text, color = null) {
   }
 }
 
-module.exports = { audit, actorName };
+/**
+ * Who changed which query a KR runs, and against which connection (threat
+ * model T9, 2026-12-11). The SQL itself is not copied into the log — the row
+ * says that it changed, by whom and when; the KR holds the text.
+ * `before`: Map krId → stored live_config JSON (or null).
+ */
+function auditLiveQueryChanges(db, req, goalTitle, before, keyResults) {
+  for (const kr of keyResults || []) {
+    let old = null;
+    try { old = before.get(kr.id) ? JSON.parse(before.get(kr.id)) : null; } catch { old = null; }
+    const next = kr.liveConfig || null;
+    const label = `KR '${kr.title}' on goal '${goalTitle}'`;
+    if (!old && next) audit(db, req, `Made ${label} live on connection '${next.connectionId}'`);
+    else if (old && !next) audit(db, req, `Removed the live query of ${label}`);
+    else if (old && next) {
+      if (old.connectionId !== next.connectionId) audit(db, req, `Moved ${label} from connection '${old.connectionId}' to '${next.connectionId}'`);
+      if (old.sql !== next.sql) audit(db, req, `Changed the live query of ${label}`);
+    }
+  }
+}
+
+module.exports = { audit, actorName, auditLiveQueryChanges };
