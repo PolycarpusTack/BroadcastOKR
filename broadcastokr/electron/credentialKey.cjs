@@ -21,21 +21,44 @@ const { randomBytes } = require('crypto');
  *     leave the file alone; the bridge reports the credentials as unreadable.
  *
  * Pure with respect to Electron: `safeStorage` is injected so this can be
- * tested under plain Node.
+ * tested under plain Node. Only the asynchronous API is used: the synchronous
+ * calls are deprecated in Electron 45 and gone in 46. Blobs are interchangeable
+ * between the two (checked 2026-12-11 on Windows, Electron 41 and 45, both
+ * directions), so keys sealed by earlier builds open here and a key sealed here
+ * still opens if a user rolls back to 0.9.x.
  */
 const SEALED = 'sealed:';
 const PLAIN = 'plain:';
 
-function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date() }) {
+async function canSealNow(safeStorage) {
+  try {
+    return !!(await safeStorage?.isAsyncEncryptionAvailable?.());
+  } catch {
+    return false;
+  }
+}
+
+async function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date() }) {
   const keyFile = path.join(dataDir, 'credential-key');
   mkdirSync(dataDir, { recursive: true });
-  const canSeal = !!safeStorage?.isEncryptionAvailable?.();
+  const canSeal = await canSealNow(safeStorage);
 
-  const persist = (key) => {
+  const persist = async (key) => {
     const body = canSeal
-      ? SEALED + safeStorage.encryptString(key).toString('base64')
+      ? SEALED + (await safeStorage.encryptStringAsync(key)).toString('base64')
       : PLAIN + key;
     writeFileSync(keyFile, body, { mode: 0o600 });
+  };
+
+  /**
+   * Unseal, and re-seal when Electron says the blob was written under an older
+   * key or a weaker security level. The key itself never changes, so nothing it
+   * encrypted is affected; a failed re-seal keeps the old (still readable) file.
+   */
+  const unseal = async (blob) => {
+    const { result, shouldReEncrypt } = await safeStorage.decryptStringAsync(blob);
+    if (shouldReEncrypt) { try { await persist(result); } catch { /* the old blob still opens */ } }
+    return result;
   };
 
   if (existsSync(keyFile)) {
@@ -58,7 +81,7 @@ function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date(
             + 'Existing database passwords will not decrypt until it is back.' };
       }
       try {
-        return { key: safeStorage.decryptString(Buffer.from(raw.slice(SEALED.length), 'base64')), persisted: true };
+        return { key: await unseal(Buffer.from(raw.slice(SEALED.length), 'base64')), persisted: true };
       } catch (err) {
         return setAside(keyFile, now, `The stored credential key could not be unsealed (${err.message}).`, persist);
       }
@@ -68,15 +91,15 @@ function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date(
       const key = raw.slice(PLAIN.length);
       // A keychain that has since become available: upgrade in place. The key
       // itself is unchanged, so nothing that was encrypted is affected.
-      if (canSeal) { try { persist(key); } catch { /* keep using it unsealed */ } }
+      if (canSeal) { try { await persist(key); } catch { /* keep using it unsealed */ } }
       return { key, persisted: true };
     }
 
     // Pre-marker file from the first 0.9.0 builds: sealed iff sealing was
     // available when it was written, which we can only assume matches now.
     try {
-      const key = canSeal ? safeStorage.decryptString(buf) : raw;
-      try { persist(key); } catch { /* keep using it as is */ }
+      const key = canSeal ? (await safeStorage.decryptStringAsync(buf)).result : raw;
+      try { await persist(key); } catch { /* keep using it as is */ }
       return { key, persisted: true };
     } catch (err) {
       return setAside(keyFile, now, `The stored credential key could not be read (${err.message}).`, persist);
@@ -85,7 +108,7 @@ function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date(
 
   const key = randomBytes(32).toString('hex');
   try {
-    persist(key);
+    await persist(key);
     return { key, persisted: true };
   } catch (err) {
     return { key, persisted: false, warning: `Could not save the credential key (${err.message}). Passwords stored now will not decrypt after a restart.` };
@@ -93,7 +116,7 @@ function loadOrCreateCredentialKey({ dataDir, safeStorage, now = () => new Date(
 }
 
 /** Move an unreadable key aside — never over it — then mint a fresh one. */
-function setAside(keyFile, now, reason, persist) {
+async function setAside(keyFile, now, reason, persist) {
   const stamp = now().toISOString().replace(/[:.]/g, '-');
   const aside = `${keyFile}.unreadable-${stamp}`;
   let moved = false;
@@ -103,7 +126,7 @@ function setAside(keyFile, now, reason, persist) {
       warning: `${reason} It was left in place; existing database passwords will need re-entering.` };
   }
   const key = randomBytes(32).toString('hex');
-  try { persist(key); } catch { /* ephemeral */ }
+  try { await persist(key); } catch { /* ephemeral */ }
   return { key, persisted: true, warning: `${reason} It was moved to ${path.basename(aside)} and a new key generated — existing database passwords will need re-entering.` };
 }
 

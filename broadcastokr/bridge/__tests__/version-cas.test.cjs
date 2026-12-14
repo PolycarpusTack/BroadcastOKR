@@ -2,13 +2,14 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Optimistic concurrency: PUT carries the version the writer last saw.
 // Match → update + version bump (echoed). Mismatch → 409 with the current row.
 // No version in the body → legacy last-write-wins (N-1 client compatibility).
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 4400 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const json = (method, body) => ({

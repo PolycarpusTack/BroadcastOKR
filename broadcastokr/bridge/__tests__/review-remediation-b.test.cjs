@@ -3,13 +3,14 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { startMockIdp } = require('./helpers/mockIdp.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Review remediation 2026-09-07, Epic B: F7 (goal/task aggregates commit all or
 // nothing) and F4 (a member's check-in is one authorised command with an
 // idempotent retry). Every refusal is followed by a full readback of the rows.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 5200 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const CLIENT_ID = 'brokr-remediation-b';
 

@@ -4,6 +4,7 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // D-3 through the real server: connections live in the instance's database
 // (two instances never see each other's), a referenced connection cannot be
@@ -12,7 +13,7 @@ const path = require('node:path');
 // ADR: docs/gpm/state/ADR-2026-09-03-connection-store.md
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 6100 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 
 const json = (method, body) => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

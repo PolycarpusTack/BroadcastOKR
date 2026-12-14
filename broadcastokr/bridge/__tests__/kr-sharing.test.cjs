@@ -2,12 +2,13 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // The per-KR "shared with Mediagenix" opt-in must round-trip: PUT → row → GET
 // and the sync snapshot. Defaults to false everywhere.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 4800 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const json = (method, body) => ({
