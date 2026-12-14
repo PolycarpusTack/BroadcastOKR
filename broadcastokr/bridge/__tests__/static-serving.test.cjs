@@ -4,12 +4,13 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Cloud modes serve the built app from the bridge — one container per
 // instance. Static assets are public; the API stays guarded.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 4700 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe('static app serving (client mode)', () => {
@@ -41,7 +42,7 @@ describe('static app serving (client mode)', () => {
 
   after(() => {
     if (server) server.kill();
-    fs.rmSync(appDir, { recursive: true, force: true });
+    fs.rmSync(appDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('serves the app shell at / and as SPA fallback for non-API paths', async () => {

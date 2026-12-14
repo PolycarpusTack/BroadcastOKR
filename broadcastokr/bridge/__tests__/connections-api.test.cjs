@@ -4,6 +4,8 @@ const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const Database = require('better-sqlite3');
+const { freePort } = require('./helpers/ports.cjs');
 
 // D-3 through the real server: connections live in the instance's database
 // (two instances never see each other's), a referenced connection cannot be
@@ -12,7 +14,7 @@ const path = require('node:path');
 // ADR: docs/gpm/state/ADR-2026-09-03-connection-store.md
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 6100 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 
 const json = (method, body) => ({
   method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -68,7 +70,7 @@ describe('connections API on the database store', () => {
   after(() => {
     a?.server.kill();
     b?.server.kill();
-    for (const d of [dirA, dirB]) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of [dirA, dirB]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('signed-in health counts the tenant tables (finding 36: `_` is a LIKE wildcard)', async () => {
@@ -90,6 +92,33 @@ describe('connections API on the database store', () => {
     const config = await (await fetch(`${a.base}/api/config`)).json();
     assert.deepEqual(Object.keys(config).sort(), ['connections', 'kpiDefinitions', 'pollIntervalMs']);
     assert.equal(config.connections[0].password, '***');
+  });
+
+  it('a saved password is only reused for the server and account it was saved for (threat model T2)', async () => {
+    await fetch(`${a.base}/api/connections`, json('POST', connection('c-t2', { password: 'only-for-db' }))); // pragma: allowlist secret (test fixture)
+    const listed = () => fetch(`${a.base}/api/connections`).then((r) => r.json()).then((l) => l.find((c) => c.id === 'c-t2'));
+
+    // Re-pointing a saved connection with the mask still in it is refused; nothing changes
+    const moved = await fetch(`${a.base}/api/connections`, json('POST', connection('c-t2', { host: 'attacker.example', password: '***' })));
+    assert.equal(moved.status, 400);
+    assert.equal((await moved.json()).error, 'password_required');
+    assert.equal((await listed()).host, 'db');
+    const bulk = await fetch(`${a.base}/api/config`, json('POST', { connections: [connection('c1', { password: '***' }), connection('c-t2', { user: 'sys', password: '***' })] }));
+    assert.equal(bulk.status, 400);
+    assert.equal((await listed()).user, 'u');
+
+    // A test against another host gets no stored secret: refused before any connection attempt
+    const probe = await (await fetch(`${a.base}/api/test-connection`, json('POST', connection('c-t2', { host: 'attacker.example', password: '***' })))).json();
+    assert.equal(probe.ok, false);
+    assert.match(probe.message, /enter the password again/);
+
+    // Same target: renaming keeps the secret; a new host with a typed password is fine
+    const renamed = await fetch(`${a.base}/api/connections`, json('POST', connection('c-t2', { name: 'Renamed', password: '***' })));
+    assert.equal(renamed.status, 200);
+    const retyped = await fetch(`${a.base}/api/connections`, json('POST', connection('c-t2', { host: 'db2', password: 'typed-again' }))); // pragma: allowlist secret (test fixture)
+    assert.equal(retyped.status, 200);
+    assert.equal((await listed()).host, 'db2');
+    assert.equal((await fetch(`${a.base}/api/connections/c-t2`, { method: 'DELETE' })).status, 200);
   });
 
   it('a stored password is ciphertext in the database column', () => {
@@ -164,6 +193,26 @@ describe('connections API on the database store', () => {
     assert.equal(res.status, 200);
     const list = await (await fetch(`${a.base}/api/connections`)).json();
     assert.ok(!list.some((c) => c.id === 'c2'));
+  });
+
+  it('binds a client only to a connection that exists; an unchanged or empty binding stays writable', async () => {
+    // Instance A is a client-mode instance: cl1 (bound to c1) is its pinned client
+    const put = (connectionId, name = 'Tenant Zero') => fetch(`${a.base}/api/clients/cl1`, json('PUT', { name, connectionId, color: '#000', channels: [] }));
+    const ghost = await put('no-such-conn');
+    assert.equal(ghost.status, 400);
+    const body = await ghost.json();
+    assert.equal(body.error, 'unknown_connection');
+    assert.match(body.detail, /no-such-conn/);
+
+    assert.equal((await put('')).status, 200, 'unbinding is allowed');
+    assert.equal((await put('c1')).status, 200, 'binding to an existing connection is allowed');
+
+    // Older data may already point at a connection that is gone; renaming such a client must keep working
+    const store = new Database(path.join(dirA, 'tenant.db'));
+    try { store.prepare("UPDATE clients SET connection_id='long-gone' WHERE id='cl1'").run(); } finally { store.close(); }
+    const rename = await put('long-gone', 'Tenant Zero renamed');
+    assert.equal(rename.status, 200, await rename.text());
+    assert.equal((await put('c1')).status, 200);
   });
 
   it('a backup snapshot carries the connections with it', async () => {

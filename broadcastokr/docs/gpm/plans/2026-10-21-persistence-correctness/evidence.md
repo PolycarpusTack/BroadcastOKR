@@ -67,6 +67,14 @@ Accepted as known, not fixed here: imported `history[].actor` is free text suppl
 the pinned client's own `connection_id` without an existence check; booleans and dates as KR scalars are now `error`
 where they used to coerce to numbers.
 
+**Update 2026-12-11** — two of these are closed (branch `fix/import-hardening`):
+- A client may only be bound to a connection that exists, on import *and* on `POST`/`PUT /api/clients` (`400 unknown_connection`;
+  `connectionProblem` in `routes/clients.cjs`). Only a change is checked: an unchanged binding, even a dangling one from older data,
+  and an empty one stay writable.
+- Imported `history[].actor` stays the owner's claim (the import is audited under the owner), but it must be a plain display name:
+  trimmed, at most 120 characters, no control characters and no bidi overrides (a name must not render as another).
+The scalar typing (booleans/dates → `error`) stays as decided.
+
 ## Remaining gates and next actions
 
 1. Real PostgreSQL 17 and Oracle 19c acceptance with disposable, write-capable test schemas, including a granted write function.

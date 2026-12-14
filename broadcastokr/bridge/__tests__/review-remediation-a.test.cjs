@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { startMockIdp } = require('./helpers/mockIdp.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Review remediation 2026-09-07, Epic A: F1 (role change authorised against the
 // decoded target) and F5 (member task writes restricted by field). Every case
@@ -10,7 +11,7 @@ const { startMockIdp } = require('./helpers/mockIdp.cjs');
 // stored state back — a refused request must leave the rows exactly as found.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 5100 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const CLIENT_ID = 'brokr-remediation-a';
 

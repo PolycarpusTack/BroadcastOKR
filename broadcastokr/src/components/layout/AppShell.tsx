@@ -4,7 +4,7 @@ import { Header } from './Header';
 import { ToastContainer } from '../toast/ToastContainer';
 import { ActivityLog } from '../activity/ActivityLog';
 import { PersonaPanel } from '../dev/PersonaPanel';
-// Lazy — pulls in exceljs (~700 kB), only needed when the dialog is opened.
+// Lazy — pulls in the xlsx reader/writer (~190 kB), only needed when the dialog is opened.
 const ImportExportModal = lazy(() => import('../data/ImportExportModal').then((m) => ({ default: m.ImportExportModal })));
 // Lazy — help content is large prose, only needed when opened.
 const HelpModal = lazy(() => import('../help/HelpModal').then((m) => ({ default: m.HelpModal })));
