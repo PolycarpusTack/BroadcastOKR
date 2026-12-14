@@ -8,6 +8,8 @@ carries the per-release notes. This file keeps the short version.
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-14
+
 ### Added
 
 - Connector agent: opt-in instance pinning. `pins` in `agent-config.json` takes one or two SPKI hashes;
@@ -21,6 +23,8 @@ carries the per-release notes. This file keeps the short version.
 - Repository cleanup (2026-09-07): stale plan drafts, mockups and orphaned files removed; line endings
   normalised; dead code and copied helpers consolidated. The WHATS'ON Insights evaluation moved to
   `../whatson-insights/`.
+- Electron 45, better-sqlite3 13 (N-API: one binary for Node and Electron), Playwright 1.66. The desktop credential key uses the async `safeStorage` API; keys sealed by earlier versions still open.
+- Excel import/export moved from exceljs to `read-excel-file` / `write-excel-file`: the import chunk shrinks from 958 kB to 145 kB, and formula cells import as their value.
 
 ### Fixed
 
@@ -33,6 +37,23 @@ carries the per-release notes. This file keeps the short version.
 - A goal or task create retried after a lost response is accepted when the bridge already holds it, instead of failing and inviting a duplicate.
 - Browser regressions now cover reload persistence, save refusal/retry, import and two-browser check-in/deletion convergence; test ports and credentials are isolated.
 - Client edition: channels pulled from the Settings page now get palette colours like everywhere else.
+- Deleting a user, template or client and moving a client to another connection now cascade on the bridge, in one transaction (deleting a person asks who takes over their goals and tasks).
+- A deep link survives SSO sign-in (finding #41).
+- Owner-only agent files on Windows drop explicit entries for other accounts (finding #45).
+- Oracle: no more NJS-005 after a successful query. PostgreSQL: advisory locks no longer survive in the pool.
+- A restored database is no longer undone by a left-over WAL file: the bridge shuts down gracefully (SIGTERM/SIGINT/IPC) and the runbook removes `-wal`/`-shm`.
+
+### Security
+
+- Read-only SQL envelope: PostgreSQL nested block comments and multi-statement strings no longer slip past the scanner (T1).
+- A stored WHATS'ON password is never sent to a host, port, database or account other than the one it was saved for (T2).
+- Managers can no longer delete an owner, and the last owner cannot be deleted (T3).
+- Cockpit reads (tenant hosts, agents, usage) are owner-only (T5). Agent ingest refuses free-form or future timestamps and leaves archived goals alone (T6).
+- The rate limiter keys on live sessions only and runs before request bodies are parsed (T7). `/api/kpi/poll` is coalesced per instance (T8).
+- SQL, KR binding and client connection changes are written to the audit log (T9).
+- Operator and agent tokens travel over https only and never across redirects (T10). Cloud editions send CSP, frame and HSTS headers (T11). The Oracle client library path is desktop-only (T12).
+- Clients bind only to a connection that exists (`400 unknown_connection`); imported history actors must be plain names.
+- The agent bundle ships `npm-shrinkwrap.json`: sites install the reviewed driver versions with `npm ci`.
 
 ## [0.9.2] - 2026-09-04
 
