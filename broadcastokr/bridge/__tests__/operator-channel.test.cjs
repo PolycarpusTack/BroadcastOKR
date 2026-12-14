@@ -78,7 +78,7 @@ describe('operator channel: cockpit → tenant', () => {
   after(() => {
     cockpit?.kill();
     tenant?.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   describe('on the tenant', () => {

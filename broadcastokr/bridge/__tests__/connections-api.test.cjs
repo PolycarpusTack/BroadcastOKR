@@ -68,7 +68,7 @@ describe('connections API on the database store', () => {
   after(() => {
     a?.server.kill();
     b?.server.kill();
-    for (const d of [dirA, dirB]) fs.rmSync(d, { recursive: true, force: true });
+    for (const d of [dirA, dirB]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('signed-in health counts the tenant tables (finding 36: `_` is a LIKE wildcard)', async () => {

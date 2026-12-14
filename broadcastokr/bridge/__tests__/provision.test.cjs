@@ -19,7 +19,7 @@ describe('instance provisioning', () => {
 
   after(() => {
     if (server) server.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('creates env + migrated db + pinned client, and refuses to overwrite', () => {

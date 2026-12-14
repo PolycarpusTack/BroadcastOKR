@@ -47,7 +47,7 @@ describe('bridge writable paths are env-overridable', () => {
 
   after(() => {
     if (server) server.kill();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('writes the db to BRIDGE_DB_PATH and never creates a config.json', async () => {

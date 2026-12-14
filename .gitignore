@@ -1,2 +1,6 @@
 node_modules/
 /package-lock.json
+
+# Codex semantic SQL workbench (separate tool, kept out of git)
+/whats-on-semantic-query-workbench/
+/whats-on-semantic-query-workbench.zip
