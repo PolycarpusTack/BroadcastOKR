@@ -2,7 +2,7 @@
 
 Older pickup blocks (2026-09-04 → 2026-12-11) are in git history: `git log -p -- docs/gpm/state/NEXT-SESSION.md`.
 
-## 2026-12-14 — 0.9.3 released; paste this block
+## 2026-12-14 — 0.9.3 released, T4 merged; paste this block
 
 We're continuing BroadcastOKR (app in `broadcastokr/`, repo root one level up). **Talk to Yannick in plain
 Dutch**: short and concrete. Read `docs/gpm/state/STATUS.md` first. It holds:
@@ -28,11 +28,14 @@ Dutch**: short and concrete. Read `docs/gpm/state/STATUS.md` first. It holds:
   `tsc` or a test complains about a missing package.
 
 **Start here:**
-1. Run `git fetch` and `gh pr list`. Main holds PRs #7–#20; 0.9.3 is released (2026-12-14). No PRs were open.
-2. Ask whether the IT request (staging host) went out, and whether T6 is decided (T4 is: domain allowlist).
+1. Run `git fetch` and `gh pr list`. Main holds PRs #7–#22 (`2947066`); 0.9.3 is released (2026-12-14).
+   T4 (#22) is on main but not released. No PRs were open.
+2. Ask whether the IT request (staging host) went out, and whether T6 is decided. Ask whether to tag 0.9.4 for T4.
 3. Otherwise offer the next work below.
 
 **Next work if Yannick decides:**
+- **0.9.4 release** for T4: CHANGELOG entry (`[Unreleased]` is empty — T4 is not in it yet), version bump in
+  `package.json`, `bridge/package.json` and both lockfiles, PR, then the tag once merged.
 - **T6 remainder.** Record which agent first fed a KR and refuse others. This needs a migration, plus a UI to
   rebind a KR to another agent.
 
