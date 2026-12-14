@@ -1,5 +1,7 @@
 const { createRouter } = require('../utils/router.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
+const { deleteTemplateGoals } = require('../cascades.cjs');
+const { ROLE_PERMS } = require('../permissions.cjs');
 
 function toTemplateDTO(row, krTemplates) {
   return {
@@ -63,10 +65,19 @@ function createTemplatesRouter(db) {
   });
 
   router.delete('/:id', (req, res) => {
-    // Goals materialised from it keep existing with template_id set to NULL
-    deleteWithMarker(db, 'goalTemplates', req.params.id, {
-      invalidate: [{ table: 'goals', where: 'template_id = ?', params: [req.params.id] }],
-    });
+    // `?cascade=1` deletes the goals materialised from it; otherwise they
+    // keep existing with template_id set to NULL. Deleting goals is owner
+    // work (canDelete), even when it arrives through a manager-grade route.
+    const cascade = req.query.cascade === '1';
+    if (cascade && req.user?.role && !ROLE_PERMS[req.user.role]?.canDelete) {
+      return res.status(403).json({ error: 'Only owners can delete the goals with their template' });
+    }
+    db.transaction(() => {
+      if (cascade) deleteTemplateGoals(db, req.params.id);
+      deleteWithMarker(db, 'goalTemplates', req.params.id, {
+        invalidate: [{ table: 'goals', where: 'template_id = ?', params: [req.params.id] }],
+      });
+    })();
     res.json({ ok: true });
   });
 
