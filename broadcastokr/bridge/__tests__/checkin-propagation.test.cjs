@@ -2,6 +2,7 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // A check-in must reach other clients via the change poll:
 //  - the goal's updated_at is bumped so /api/sync/changes includes it
@@ -12,7 +13,7 @@ const path = require('node:path');
 //    (krProgress is direction-aware; the old server formula was not)
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 3900 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const json = (method, body) => ({

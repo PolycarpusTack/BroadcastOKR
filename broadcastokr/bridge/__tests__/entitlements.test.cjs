@@ -2,13 +2,14 @@ const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // FF-8 (R3): a feature outside the instance's tier is refused server-side
 // where it enters, caps refuse past the licence, and the usage report says
 // what the instance holds. One instance per tier, plus the desktop default.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const BASE_PORT = 6500 + Math.floor(Math.random() * 40);
+const PORTS = [freePort(), freePort(), freePort(), freePort()];
 const json = (method, body, extra = {}) => ({
   method, headers: { 'Content-Type': 'application/json', ...extra },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -69,9 +70,9 @@ describe('FF-8: entitlements by tier', () => {
 
   before(async () => {
     const [starter, pro, enterprise] = await Promise.all([
-      startInstance(BASE_PORT, { BRIDGE_TIER: 'starter' }),
-      startInstance(BASE_PORT + 1, { BRIDGE_TIER: 'pro', BRIDGE_CAP_CHANNELS: '2', BRIDGE_CAP_SEATS: '2', BRIDGE_CAP_AGENTS: '1', BRIDGE_OPERATOR_TOKEN: 'op' }),
-      startInstance(BASE_PORT + 2, { BRIDGE_TIER: 'enterprise' }),
+      startInstance(PORTS[0], { BRIDGE_TIER: 'starter' }),
+      startInstance(PORTS[1], { BRIDGE_TIER: 'pro', BRIDGE_CAP_CHANNELS: '2', BRIDGE_CAP_SEATS: '2', BRIDGE_CAP_AGENTS: '1', BRIDGE_OPERATOR_TOKEN: 'op' }),
+      startInstance(PORTS[2], { BRIDGE_TIER: 'enterprise' }),
     ]);
     Object.assign(instances, { starter, pro, enterprise });
   });
@@ -161,7 +162,7 @@ describe('FF-8: entitlements by tier', () => {
 
 describe('desktop default gates nothing', () => {
   let server;
-  const port = BASE_PORT + 3;
+  const port = PORTS[3];
   const base = `http://127.0.0.1:${port}`;
   before(async () => {
     const env = { ...process.env, BRIDGE_DB_PATH: ':memory:', BRIDGE_PORT: String(port), BRIDGE_HOST: '127.0.0.1', BRIDGE_API_KEY: '', BRIDGE_TIER: 'starter', BRIDGE_CAP_SEATS: '1' };

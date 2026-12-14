@@ -24,8 +24,10 @@ const CORS_ORIGINS = (process.env.BRIDGE_CORS_ORIGINS || 'http://localhost:5173,
   .map(s => s.trim());
 // Cloud modes use cookie sessions — CORS must allow credentials
 app.use(cors({ origin: CORS_ORIGINS, credentials: MODE !== 'desktop' }));
-const { mountJsonParsers } = require('./middleware/bodyParsers.cjs');
-mountJsonParsers(app);
+if (MODE !== 'desktop') {
+  const { createSecurityHeadersMiddleware } = require('./middleware/securityHeaders.cjs');
+  app.use(createSecurityHeadersMiddleware({ https: /^https:\/\//.test(process.env.BRIDGE_BASE_URL || '') }));
+}
 
 // ── Identity configuration (validated before anything mounts) ──
 
@@ -75,7 +77,14 @@ const { createProtocolMiddleware } = require('./middleware/protocol.cjs');
 
 const { createRbacMiddleware } = require('./middleware/rbac.cjs');
 if (MODE !== 'desktop') app.set('trust proxy', 1);
-app.use(createRateLimitMiddleware({ sessionKeyed: MODE !== 'desktop' }));
+const liveSession = db.prepare("SELECT 1 FROM sessions WHERE id = ? AND expires_at > ? AND absolute_expires_at > ?");
+app.use(createRateLimitMiddleware({
+  sessionKeyed: MODE !== 'desktop',
+  isLiveSession: (id) => { const now = new Date().toISOString(); return !!liveSession.get(id, now, now); },
+}));
+// Bodies (up to 20 MB on import) are parsed only after the limiter (T7)
+const { mountJsonParsers } = require('./middleware/bodyParsers.cjs');
+mountJsonParsers(app);
 app.use(createProtocolMiddleware());
 app.use(createAuthMiddleware({ mode: MODE, apiKey: BRIDGE_API_KEY, db, insecureNoAuth: INSECURE_NO_AUTH, operatorToken: process.env.BRIDGE_OPERATOR_TOKEN }));
 app.use(createRbacMiddleware({ mode: MODE, insecureNoAuth: INSECURE_NO_AUTH, db }));
@@ -122,6 +131,8 @@ if (MODE === 'client' && process.env.BRIDGE_COCKPIT_URL && process.env.BRIDGE_SH
 }
 if (MODE === 'client' && process.env.BRIDGE_COCKPIT_URL && process.env.BRIDGE_SHARE_TOKEN && hasEntitlement('sharing')) {
   const { startSharePushLoop } = require('./cockpit/pushLoop.cjs');
+  const urlProblem = require('./utils/tokenFetch.cjs').tokenTargetProblem(process.env.BRIDGE_COCKPIT_URL);
+  if (urlProblem) console.error(`  BRIDGE_COCKPIT_URL ${urlProblem}: the share token will not be sent.`);
   const shareIntervalMs = Number(process.env.BRIDGE_SHARE_INTERVAL_MS) || 5 * 60 * 1000;
   startSharePushLoop(db, {
     cockpitUrl: process.env.BRIDGE_COCKPIT_URL,
@@ -191,7 +202,8 @@ if (startupWarnings > 0) {
   console.log(`  ${startupWarnings} startup warning(s) — see stderr.`);
 }
 
-const core = createWhatsonCore({ decryptPassword: cipher.decrypt });
+// A connection's clientDir names a library path on this machine: desktop only (T12)
+const core = createWhatsonCore({ decryptPassword: cipher.decrypt, connectionClientDir: MODE === 'desktop' });
 
 // Mounted here rather than with the tenant routers because the operator
 // channel stores each tenant's operator token under the credential cipher.

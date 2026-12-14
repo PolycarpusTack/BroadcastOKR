@@ -1,4 +1,7 @@
-import ExcelJS from 'exceljs';
+import readXlsxFile from 'read-excel-file/browser';
+import type { SheetData } from 'read-excel-file/browser';
+import writeXlsxFile from 'write-excel-file/browser';
+import type { Row } from 'write-excel-file/browser';
 import { CHANNELS } from '../constants';
 import { useStore } from '../store/store';
 import { nextGoalId, nextTaskId } from './ids';
@@ -54,29 +57,20 @@ function str(val: unknown): string {
 
 /* ─── Sheet → row objects helper ─── */
 
-function sheetToRowObjects(worksheet: ExcelJS.Worksheet): Record<string, unknown>[] {
+function sheetToRowObjects(data: SheetData): Record<string, unknown>[] {
+  const [headerRow, ...body] = data;
+  const headers = (headerRow ?? []).map((h) => str(h));
+  if (!headers.some(Boolean)) return [];
   const rows: Record<string, unknown>[] = [];
-  const headers: string[] = [];
-  worksheet.eachRow((row, rowNumber) => {
-    if (rowNumber === 1) {
-      // Header row
-      row.eachCell((cell, colNumber) => {
-        headers[colNumber] = str(cell.value);
-      });
-    } else {
-      const obj: Record<string, unknown> = {};
-      for (let i = 1; i <= headers.length; i++) {
-        if (headers[i]) {
-          const cell = row.getCell(i);
-          obj[headers[i]] = cell.value != null ? cell.value : '';
-        }
-      }
-      // Only add if at least one header was found
-      if (headers.some(Boolean)) {
-        rows.push(obj);
-      }
-    }
-  });
+  for (const row of body) {
+    // A row with nothing in it is not a record (Excel keeps blank rows between blocks)
+    if (row.every((v) => v == null || v === '')) continue;
+    const obj: Record<string, unknown> = {};
+    headers.forEach((h, i) => {
+      if (h) obj[h] = row[i] ?? '';
+    });
+    rows.push(obj);
+  }
   return rows;
 }
 
@@ -121,16 +115,14 @@ async function readText(file: File): Promise<string> {
 
 async function parseExcel(file: File): Promise<ParsedData> {
   const buf = await readArrayBuffer(file);
-  const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(buf);
+  const sheets = await readXlsxFile(buf);
   const warnings: string[] = [];
   let goals: Goal[] = [];
   let tasks: Task[] = [];
   let kpis: KPI[] = [];
 
-  for (const worksheet of workbook.worksheets) {
-    const name = worksheet.name;
-    const rows = sheetToRowObjects(worksheet);
+  for (const { sheet: name, data } of sheets) {
+    const rows = sheetToRowObjects(data);
     if (rows.length === 0) continue;
 
     const cols = Object.keys(rows[0]).map((k) => k.toLowerCase());
@@ -477,19 +469,26 @@ function parseKPIRows(rows: Record<string, unknown>[], warnings: string[]): KPI[
 
 /* ─── Export ─── */
 
-/** Helper to add rows from an array of objects to a worksheet */
-function addRowsToSheet(ws: ExcelJS.Worksheet, data: Record<string, unknown>[]): void {
-  if (data.length === 0) return;
-  const keys = Object.keys(data[0]);
-  ws.columns = keys.map((k) => ({ header: k, key: k }));
-  for (const row of data) {
-    ws.addRow(row);
-  }
+interface SheetRows {
+  sheet: string;
+  data: Row[];
+}
+
+/** One worksheet from an array of objects: a header row from the first object's keys, then one row per object */
+function toSheet(sheet: string, objects: Record<string, string | number>[]): SheetRows {
+  const keys = Object.keys(objects[0]);
+  return { sheet, data: [keys, ...objects.map((o) => keys.map((k) => o[k]))] };
+}
+
+async function downloadWorkbook(sheets: SheetRows[], filename: string): Promise<void> {
+  // An empty export still opens in Excel: a workbook needs at least one sheet
+  const blob = await writeXlsxFile(sheets.length ? sheets : [{ sheet: 'Sheet1', data: [[]] }]).toBlob();
+  triggerDownload(blob, filename, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 export async function exportToExcel(goals: Goal[], tasks: Task[], kpis: KPI[], clients: Client[] = [], goalTemplates: GoalTemplate[] = []): Promise<void> {
   void clients; void goalTemplates; // Excel export omits these — JSON export is the canonical format
-  const workbook = new ExcelJS.Workbook();
+  const sheets: SheetRows[] = [];
 
   // Goals sheet
   const goalRows = goals.map((g) => ({
@@ -504,10 +503,7 @@ export async function exportToExcel(goals: Goal[], tasks: Task[], kpis: KPI[], c
       return kr.liveConfig ? `${base} | LIVE:${kr.liveConfig.connectionId}` : base;
     }).join('; '),
   }));
-  if (goalRows.length > 0) {
-    const ws = workbook.addWorksheet('Goals');
-    addRowsToSheet(ws, goalRows);
-  }
+  if (goalRows.length > 0) sheets.push(toSheet('Goals', goalRows));
 
   // Tasks sheet
   const taskRows = tasks.map((t) => ({
@@ -521,10 +517,7 @@ export async function exportToExcel(goals: Goal[], tasks: Task[], kpis: KPI[], c
     Type: t.taskType,
     Subtasks: t.subtasks.map((s) => s.text).join('; '),
   }));
-  if (taskRows.length > 0) {
-    const ws = workbook.addWorksheet('Tasks');
-    addRowsToSheet(ws, taskRows);
-  }
+  if (taskRows.length > 0) sheets.push(toSheet('Tasks', taskRows));
 
   // KPIs sheet
   const kpiRows = kpis.map((k) => ({
@@ -535,13 +528,9 @@ export async function exportToExcel(goals: Goal[], tasks: Task[], kpis: KPI[], c
     Current: k.current,
     Trend: k.trend.join('; '),
   }));
-  if (kpiRows.length > 0) {
-    const ws = workbook.addWorksheet('KPIs');
-    addRowsToSheet(ws, kpiRows);
-  }
+  if (kpiRows.length > 0) sheets.push(toSheet('KPIs', kpiRows));
 
-  const buffer = await workbook.xlsx.writeBuffer();
-  triggerDownload(buffer, `BroadcastOKR_Export_${toISODate()}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  await downloadWorkbook(sheets, `BroadcastOKR_Export_${toISODate()}.xlsx`);
 }
 
 /** Escape a CSV field, quoting if necessary */
@@ -614,29 +603,21 @@ export function exportToJSON(goals: Goal[], tasks: Task[], kpis: KPI[], clients:
 /* ─── Template Generator ─── */
 
 export async function downloadTemplate(): Promise<void> {
-  const workbook = new ExcelJS.Workbook();
 
   const goalData = [
     { Title: 'Achieve 99.95% playout uptime', Channel: 'VRT 1', Owner: 'Yannick De Smet', Period: 'Q1 2026', 'Key Results': 'Reduce outage minutes to <5/month | 30 | 5 | 15; Automate failover for 3 feeds | 0 | 3 | 1' },
     { Title: 'Launch VRT MAX kids section', Channel: 'VRT MAX', Owner: 'Lien Verstraete', Period: 'Q2 2026', 'Key Results': 'Curate 200 titles | 0 | 200 | 0; Achieve 50k MAU in first month | 0 | 50000 | 0' },
   ];
-  const goalWs = workbook.addWorksheet('Goals');
-  addRowsToSheet(goalWs, goalData);
 
   const taskData = [
     { Title: 'Clear rights for new drama series', Description: 'Contact distributor for broadcast window', Status: 'todo', Priority: 'high', Channel: 'VRT 1', Assignee: 'Niels Janssen', 'Due Date': '2026-04-15', Type: 'rights_clearance', Subtasks: 'Check contract terms; Contact distributor; Update rights DB' },
     { Title: 'Update EPG metadata for Q2', Description: '', Status: 'backlog', Priority: 'medium', Channel: 'VRT Canvas', Assignee: 'Ava Mertens', 'Due Date': '2026-03-31', Type: 'schedule_change', Subtasks: '' },
   ];
-  const taskWs = workbook.addWorksheet('Tasks');
-  addRowsToSheet(taskWs, taskData);
 
   const kpiData = [
     { Name: 'Playout Uptime', Unit: '%', Direction: 'hi', Target: 99.95, Current: 99.8, Trend: '99.5;99.6;99.7;99.75;99.8' },
     { Name: 'Ad Fill Rate', Unit: '%', Direction: 'hi', Target: 95, Current: 88, Trend: '80;82;85;86;88' },
   ];
-  const kpiWs = workbook.addWorksheet('KPIs');
-  addRowsToSheet(kpiWs, kpiData);
 
-  const buffer = await workbook.xlsx.writeBuffer();
-  triggerDownload(buffer, 'BroadcastOKR_Template.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  await downloadWorkbook([toSheet('Goals', goalData), toSheet('Tasks', taskData), toSheet('KPIs', kpiData)], 'BroadcastOKR_Template.xlsx');
 }

@@ -4,13 +4,14 @@ const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // The provisioning script must yield a bootable instance with the pinned
 // client seeded and identity fail-closed until real OIDC values are set.
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'scripts', 'provision-instance.mjs');
-const PORT = 5100 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 describe('instance provisioning', () => {
@@ -19,7 +20,7 @@ describe('instance provisioning', () => {
 
   after(() => {
     if (server) server.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('creates env + migrated db + pinned client, and refuses to overwrite', () => {

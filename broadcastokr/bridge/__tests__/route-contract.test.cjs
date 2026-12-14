@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { freePort } = require('./helpers/ports.cjs');
 
 // Contract test: every /api/* path literal the frontend uses must resolve to a
 // mounted bridge route. Unmounted paths produce Express's default HTML 404,
@@ -10,7 +11,7 @@ const path = require('node:path');
 
 const SRC_DIR = path.join(__dirname, '..', '..', 'src');
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 3100 + Math.floor(Math.random() * 400);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 
 /** Collect every '/api/...' string or template literal under src/ and normalize

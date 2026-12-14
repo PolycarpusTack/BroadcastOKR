@@ -78,6 +78,10 @@ const POLICY = [
   { method: 'POST', path: /^\/api\/sync\/migrate-from-local$/, perm: 'ownerOnly' },
   { method: 'POST', path: /^\/api\/sync\/import$/, perm: 'ownerOnly' },
   // Cockpit tenant registry and the operator channel — the cockpit's owners only
+  // Reads too: they name every tenant's database host/user, agents and usage (T5, 2026-12-11).
+  // /api/cockpit/metrics stays readable — it is the fleet board every role sees.
+  { method: 'GET', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
+  { method: 'GET', path: /^\/api\/cockpit\/usage$/, perm: 'ownerOnly' },
   { method: 'POST', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
   { method: 'PUT', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
   { method: 'DELETE', path: /^\/api\/cockpit\/tenants(\/|$)/, perm: 'ownerOnly' },
@@ -146,6 +150,15 @@ function createRbacMiddleware({ mode = 'desktop', insecureNoAuth = false, db } =
       if (existing.role !== req.body.role && role !== 'owner') {
         return res.status(403).json({ error: 'Only owners can change roles' });
       }
+    }
+
+    // Removing an owner is owner work too: a manager could otherwise delete the
+    // owner, who then came back as a member at the next sign-in (threat model T3)
+    if (req.method === 'DELETE' && /^\/api\/users\/[^/]+$/.test(path) && role !== 'owner') {
+      const targetId = parseNumericId(path.split('/').pop());
+      if (targetId === null) return res.status(400).json({ error: 'invalid_user_id' });
+      const existing = db.prepare('SELECT role FROM users WHERE id = ?').get(targetId);
+      if (existing?.role === 'owner') return res.status(403).json({ error: 'Only owners can remove owners' });
     }
 
     const rule = POLICY.find((r) => r.method === req.method && r.path.test(path));

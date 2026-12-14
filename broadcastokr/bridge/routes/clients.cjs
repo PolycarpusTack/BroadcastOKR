@@ -1,7 +1,9 @@
 const { createRouter } = require('../utils/router.cjs');
 const { isFleetAllowed } = require('../editions.cjs');
 const { deleteWithMarker } = require('../syncDeletions.cjs');
+const { detachClient, rebindClientConnection } = require('../cascades.cjs');
 const { capViolation } = require('../entitlements.cjs');
+const { audit } = require('../audit.cjs');
 
 /** Channels licensed across the instance's clients, after this client's write. */
 function channelsAfter(db, id, channels) {
@@ -72,13 +74,30 @@ function createClientsRouter(db) {
     if (badConnection) return res.status(400).json({ error: 'unknown_connection', detail: badConnection });
     const overCap = capViolation('channels', channelsAfter(db, req.params.id, c.channels));
     if (overCap) return res.status(403).json(overCap);
-    db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
-      sql_overrides=?, monitor_until=?, updated_at=datetime('now') WHERE id=?`)
-      .run(c.name, c.connectionId || '', c.logo || null, c.color,
-        c.tags ? JSON.stringify(c.tags) : null,
-        JSON.stringify(c.channels || []),
-        c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null,
-        c.monitorUntil || null, req.params.id);
+    const before = db.prepare('SELECT name, connection_id, sql_overrides FROM clients WHERE id = ?').get(req.params.id);
+    const nextConnectionId = c.connectionId || '';
+    db.transaction(() => {
+      db.prepare(`UPDATE clients SET name=?, connection_id=?, logo=?, color=?, tags=?, channels=?,
+        sql_overrides=?, monitor_until=?, updated_at=datetime('now') WHERE id=?`)
+        .run(c.name, nextConnectionId, c.logo || null, c.color,
+          c.tags ? JSON.stringify(c.tags) : null,
+          JSON.stringify(c.channels || []),
+          c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null,
+          c.monitorUntil || null, req.params.id);
+      // A new connection: the client's live KRs follow it, and its channels in
+      // goal/task scopes (they came from the old database) are dropped
+      if (before && before.connection_id !== nextConnectionId) {
+        rebindClientConnection(db, req.params.id, before.connection_id, nextConnectionId);
+      }
+    })();
+    // Which database a client's KRs read, and the SQL it substitutes (T9)
+    if (before) {
+      const nextOverrides = c.sqlOverrides ? JSON.stringify(c.sqlOverrides) : null;
+      if (before.connection_id !== nextConnectionId) {
+        audit(db, req, `Bound client '${c.name || before.name}' to connection '${c.connectionId || '(none)'}' (was '${before.connection_id || '(none)'}')`);
+      }
+      if (before.sql_overrides !== nextOverrides) audit(db, req, `Changed the SQL overrides of client '${c.name || before.name}'`);
+    }
     res.json({ ok: true });
   });
 
@@ -87,7 +106,12 @@ function createClientsRouter(db) {
       const count = db.prepare('SELECT COUNT(*) AS c FROM clients').get().c;
       if (count <= 1) return res.status(403).json({ error: 'single_tenant' });
     }
-    deleteWithMarker(db, 'clients', req.params.id);
+    // Goals, tasks, users and teams that name the client are unlinked — or,
+    // with `?cascade=1`, the goals and tasks that belonged only to it go too
+    db.transaction(() => {
+      detachClient(db, req.params.id, req.query.cascade === '1');
+      deleteWithMarker(db, 'clients', req.params.id);
+    })();
     res.json({ ok: true });
   });
 

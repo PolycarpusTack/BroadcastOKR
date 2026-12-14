@@ -3,12 +3,13 @@ const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { startMockIdp } = require('./helpers/mockIdp.cjs');
+const { freePort } = require('./helpers/ports.cjs');
 
 // UI-bypass battery: roles are enforced at the API, not in the sidebar.
 // Every check here talks straight to routes with a session cookie.
 
 const SERVER = path.join(__dirname, '..', 'server.cjs');
-const PORT = 5000 + Math.floor(Math.random() * 90);
+const PORT = freePort();
 const BASE = `http://127.0.0.1:${PORT}`;
 const CLIENT_ID = 'brokr-rbac-test';
 
@@ -256,6 +257,24 @@ describe('server-enforced RBAC (client mode)', () => {
       connections: [{ id: 'c-secret', name: 'Bulk', type: 'postgres', host: 'db', port: 5432, service: 'w', user: 'u', password: '***' }],
     }, owner));
     assert.equal(viaConfigMasked.status, 200);
+  });
+
+  it('only an owner removes an owner, and the last owner stays (threat model T3)', async () => {
+    const users = await (await fetch(`${BASE}/api/users`, { headers: { Cookie: owner } })).json();
+    const ownerUserId = users.find((u) => u.name === 'Owner One').id;
+    // The member was promoted to manager above: managers delete people, but not an owner
+    assert.equal(users.find((u) => u.id === memberUserId).role, 'manager');
+    const byManager = await fetch(`${BASE}/api/users/${ownerUserId}`, json('DELETE', undefined, member));
+    assert.equal(byManager.status, 403);
+    assert.match((await byManager.json()).error, /Only owners can remove owners/);
+    // …nor through the path shapes Express also routes
+    assert.equal((await fetch(`${BASE}/API/USERS/${ownerUserId}/`, json('DELETE', undefined, member))).status, 403);
+
+    const lastOwner = await fetch(`${BASE}/api/users/${ownerUserId}`, json('DELETE', undefined, owner));
+    assert.equal(lastOwner.status, 409);
+    assert.equal((await lastOwner.json()).error, 'last_owner');
+    const after = await (await fetch(`${BASE}/api/users`, { headers: { Cookie: owner } })).json();
+    assert.ok(after.some((u) => u.id === ownerUserId && u.role === 'owner'));
   });
 
   it('owners can do all of it', async () => {

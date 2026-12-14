@@ -15,6 +15,7 @@ const crypto = require('crypto');
 const https = require('https');
 const net = require('net');
 const tls = require('tls');
+const { tokenFetch } = require('./utils/tokenFetch.cjs');
 
 const PIN_RE = /^sha256\/[A-Za-z0-9+/]{43}=$/;
 const MAX_PINS = 2;
@@ -64,7 +65,7 @@ function postJson(url, body, headers = {}, { pins, ca } = {}) {
   const payload = JSON.stringify(body);
   const allHeaders = { 'Content-Type': 'application/json', ...headers };
   if (!pins?.length && !ca) {
-    return fetch(url, { method: 'POST', headers: allHeaders, body: payload });
+    return tokenFetch(url, { method: 'POST', headers: allHeaders, body: payload });
   }
   const target = new URL(url);
   if (target.protocol !== 'https:') return Promise.reject(new Error('pins and caFile require an https:// instance'));
