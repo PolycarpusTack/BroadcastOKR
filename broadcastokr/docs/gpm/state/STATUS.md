@@ -1,6 +1,6 @@
 # BroadcastOKR — Status
 
-**Updated:** 2026-12-14. **main:** PRs #7–#20 merged on 2026-12-14. **Released:** 0.9.3 (2026-12-14, CI, tag on `91c62b8`).
+**Updated:** 2026-12-14. **main:** PRs #7–#22 merged on 2026-12-14 (`2947066`). **Released:** 0.9.3 (2026-12-14, CI, tag on `91c62b8`).
 **Mode:** DELIVERY (`mode.md`). The pickup prompt for the next session is `NEXT-SESSION.md`.
 
 ## In one paragraph
@@ -15,7 +15,8 @@ tiers, release pipeline. In December 2026 the work was upkeep and hardening:
 - the server-side cascade bug.
 
 All of it was merged on 2026-12-14 (PRs #7–#20, merge commits, CI green on each) and released as
-**0.9.3**. Next: a staging host from IT.
+**0.9.3**. The same day T4 (sign-in domain allowlist) was built and merged as #22; it is on main but not
+yet in a release. Next: a staging host from IT, and a 0.9.4 tag whenever Yannick wants T4 shipped.
 
 ## Merged 2026-12-14
 
@@ -44,6 +45,9 @@ parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `
   without Python). The Dockerfile now installs with `--ignore-scripts` (better-sqlite3 13 ships `prebuilds/`), and
   CI's `bridge-runtime` job runs in `node:22-slim` with the same command. The tag was moved to the fixed commit;
   the failed run had published nothing.
+- #21: STATUS and pickup prompt after the release.
+- #22: **T4** domain allowlist (see the threat-model table). CI green on main `2947066`; checked on the local rig
+  (`BRIDGE_OIDC_ALLOWED_DOMAINS=brokr.local`, rig Playwright 3/3).
 
 ## Threat model 2026-12-11 (K01 kit): where each finding stands
 
@@ -52,7 +56,7 @@ parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `
 | T1 | SQL envelope: Postgres nested comments + simple-protocol multi-statement | fixed, #12 |
 | T2 | Stored DB password reused for a changed host (test-connection / save) | fixed, #12 |
 | T3 | Manager could delete an owner; last owner deletable | fixed, #12 |
-| T4 | Any account the IdP accepts becomes a member | fixed on `feat/t4-domain-allowlist`: `BRIDGE_OIDC_ALLOWED_DOMAINS` (decided 2026-12-14) |
+| T4 | Any account the IdP accepts becomes a member | fixed, #22 (not yet released): `BRIDGE_OIDC_ALLOWED_DOMAINS`, exact domains, no subdomains; unverified e-mail refused; sessions outside the list end at startup; refusals audited. `provision-instance.mjs --allowed-domains` |
 | T5 | Cockpit reads (tenant hosts, agents, usage) open to every role | fixed, #15 |
 | T6 | Agent ingest: free-form timestamp, archived goals | fixed, #15. **Open:** binding KRs to one agent server-side (migration + UI) |
 | T7 | Rate limit bypass with invented cookies; bodies parsed before the limiter | fixed, #15 |
@@ -86,10 +90,12 @@ parsers after the rate limiter), `agent.test.cjs`, `connections-api.test.cjs`, `
 
 1. **IT request** `C:\whatsOn\IT-REQUEST-2026-10-20.md`, section 5 (BrOKR staging Docker host): **not sent**.
    The host blocks R2 on staging, A-4 (fresh image SSO journey), the pen test and the cloud E2E.
-2. **Decision:** T6 (agent ↔ KR binding). T4 was decided on 2026-12-14: a domain allowlist. Each client instance's
-   `.env` needs `BRIDGE_OIDC_ALLOWED_DOMAINS` before its first sign-in.
+2. **Decision:** T6 (agent ↔ KR binding). T4 is done (#22). Each client instance's `.env` needs
+   `BRIDGE_OIDC_ALLOWED_DOMAINS` before its first sign-in; without it the bridge warns and accepts any IdP account.
+   Before go-live, check that Entra sends `email` and `email_verified` for the tenant's accounts.
 3. **By hand, once:** re-import an `.xlsx` that Excel itself saved (#11). The sandbox could not save from Excel.
 4. **Design partner:** there is still no customer on a client instance.
+5. **Release:** T4 ships with the next tag (0.9.4): CHANGELOG `[Unreleased]` entry plus version bump first.
 
 ## Parked
 
